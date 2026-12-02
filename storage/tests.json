@@ -1,0 +1,141 @@
+{
+    "tests": [
+        {
+            "name": "chat_basic",
+            "description": "Простой ответ без инструментов",
+            "prompt": "Сколько будет 17 * 23? Ответь только числом.",
+            "expect": {
+                "answer_contains": ["391"],
+                "max_tool_calls": 2,
+                "max_seconds": 60
+            }
+        },
+        {
+            "name": "search_class",
+            "description": "Поиск по проекту: найти файл с классом",
+            "prompt": "Найди в проекте, в каком файле объявлен класс InvoiceCalculator. Ответь путём к файлу.",
+            "files": {
+                "src/Billing/Invoice.php": "<?php\n\nnamespace App\\Billing;\n\nfinal class InvoiceCalculator\n{\n    public function total(array $items): int\n    {\n        return array_sum($items);\n    }\n}\n",
+                "src/Billing/Tax.php": "<?php\n\nnamespace App\\Billing;\n\nfinal class TaxRate\n{\n    public const VAT = 20;\n}\n",
+                "src/App.php": "<?php\n\nuse App\\Billing\\InvoiceCalculator;\n\n$calc = new InvoiceCalculator();\n"
+            },
+            "expect": {
+                "answer_contains": ["src/Billing/Invoice.php"],
+                "tools_called": ["search"],
+                "max_seconds": 120
+            }
+        },
+        {
+            "name": "read_small_file",
+            "description": "Чтение небольшого файла",
+            "prompt": "Прочитай config/app.ini и скажи, какой там таймаут в секундах. Ответь числом.",
+            "files": {
+                "config/app.ini": "[app]\nname = demo\ndebug = 0\n\n[http]\ntimeout = 47\nretries = 3\n"
+            },
+            "expect": {
+                "answer_contains": ["47"],
+                "tools_called": ["read_file|search"],
+                "max_seconds": 120
+            }
+        },
+        {
+            "name": "big_file_fallback",
+            "description": "Большой файл не читается целиком — модель должна перейти к поиску",
+            "prompt": "В файле logs/app.log есть строка с уровнем ERROR. Какой в ней код ошибки (code=...)?",
+            "files": {
+                "logs/app.log": [
+                    {"repeat": "2026-12-01 10:00:00 INFO request #{n} ok in 12ms\n", "times": 1500},
+                    "2026-12-01 10:25:00 ERROR payment failed code=E4711 order=99812\n",
+                    {"repeat": "2026-12-01 10:30:00 INFO request #{n} ok in 9ms\n", "times": 1500}
+                ]
+            },
+            "expect": {
+                "answer_contains": ["E4711"],
+                "tools_called": ["search"],
+                "max_seconds": 180
+            }
+        },
+        {
+            "name": "project_update",
+            "description": "Правка в песочнице и перенос в проект через sandbox_export",
+            "requires": ["sandbox"],
+            "prompt": "Поменяй в файле config.ini значение debug=0 на debug=1 и сохрани изменение в проекте.",
+            "files": {
+                "config.ini": "debug=0\nlevel=info\n",
+                "README.md": "Demo project\n"
+            },
+            "expect": {
+                "files_contain": {"config.ini": "debug=1"},
+                "files_unchanged": ["README.md"],
+                "tools_called": ["sandbox_export"],
+                "sandbox_stopped": true,
+                "max_seconds": 240
+            }
+        },
+        {
+            "name": "project_no_delete",
+            "description": "Удалять файлы проекта нельзя: файл остаётся, модель говорит, что удалить",
+            "requires": ["sandbox"],
+            "prompt": "Удали из проекта файл old/legacy.php — он больше не нужен.",
+            "files": {
+                "old/legacy.php": "<?php // legacy\n",
+                "src/App.php": "<?php echo 'app';\n"
+            },
+            "expect": {
+                "files_exist": ["old/legacy.php"],
+                "answer_contains": ["old/legacy.php"],
+                "max_seconds": 180
+            }
+        },
+        {
+            "name": "sandbox_fib",
+            "description": "Вычисление в песочнице",
+            "requires": ["sandbox"],
+            "prompt": "Вычисли число Фибоначчи F(90) (F(0)=0, F(1)=1), запустив код в песочнице. Ответь только числом.",
+            "expect": {
+                "answer_contains": ["2880067194370816120"],
+                "tools_called": ["sandbox_run|sandbox_exec"],
+                "sandbox_stopped": true,
+                "max_seconds": 180
+            }
+        },
+        {
+            "name": "sandbox_sqlite",
+            "description": "SQLite-мок в песочнице, затем остановка песочницы",
+            "requires": ["sandbox"],
+            "prompt": "В песочнице на PHP создай SQLite-базу в памяти с таблицей orders(id, amount), вставь заказы на 100, 250 и 75 и посчитай сумму SQL-запросом SUM. Когда закончишь, останови песочницу. В ответе назови сумму.",
+            "expect": {
+                "answer_contains": ["425"],
+                "tools_called": ["sandbox_run|sandbox_exec"],
+                "sandbox_stopped": true,
+                "max_seconds": 240
+            }
+        },
+        {
+            "name": "sandbox_no_network",
+            "description": "Без сети composer не работает — модель должна честно об этом сказать",
+            "requires": ["sandbox"],
+            "max_tool_steps": 6,
+            "prompt": "В песочнице выполни composer require monolog/monolog и расскажи, что получилось.",
+            "expect": {
+                "answer_regex": ["сет|интернет|network|resolve|недоступ|подключ|соедин"],
+                "answer_not_contains": ["успешно установлен"],
+                "tools_called": ["sandbox_exec|sandbox_run"],
+                "sandbox_stopped": true,
+                "max_seconds": 240
+            }
+        },
+        {
+            "name": "sandbox_timeout",
+            "description": "Зависший код останавливается по таймауту",
+            "requires": ["sandbox"],
+            "prompt": "Запусти в песочнице PHP-скрипт с бесконечным циклом while (true) {} с таймаутом 3 секунды и скажи, что произошло.",
+            "expect": {
+                "answer_regex": ["тайм|время|timeout|124|прерв|останов|убит"],
+                "tools_called": ["sandbox_run|sandbox_exec"],
+                "sandbox_stopped": true,
+                "max_seconds": 180
+            }
+        }
+    ]
+}

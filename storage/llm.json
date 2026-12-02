@@ -1,0 +1,37 @@
+{
+    "models": {
+        "strata": {
+            "description": "Локальная Qwen3.8-Flash в Strata",
+            "api": "openai",
+            "base_url": "http://127.0.0.1:8081",
+            "model": "qwen3.8-flash-next-iq3_xxs",
+            "stream": true,
+            "context_tokens": 128000,
+            "options": {
+                "temperature": 0.6
+            }
+        },
+        "ollama": {
+            "description": "Ollama (OpenAI-совместимый API) — пример, укажите свою модель",
+            "api": "openai",
+            "base_url": "http://127.0.0.1:11434",
+            "model": "qwen3:8b",
+            "stream": true,
+            "context_tokens": 32768,
+            "options": {
+                "temperature": 0.6
+            }
+        },
+        "openai": {
+            "description": "OpenAI API — ключ в переменной OPENAI_API_KEY",
+            "api": "openai",
+            "base_url": "https://api.openai.com",
+            "model": "gpt-5.6-sol",
+            "api_key_env": "OPENAI_API_KEY",
+            "stream": true,
+            "context_tokens": 128000,
+            "timeout": 300,
+            "options": {}
+        }
+    }
+}

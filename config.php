@@ -1,0 +1,36 @@
+<?php
+// Общие настройки агента.
+// Модели (адреса, ключи, параметры) — в storage/llm.json, выбранная — в storage/config.json.
+// Переменные LOCAI_BASE_URL / LOCAI_MODEL / LOCAI_API_KEY переопределяют поля выбранной модели.
+
+return [
+    'llm_file'        => __DIR__ . '/storage/llm.json',
+    'config_file'     => __DIR__ . '/storage/config.json',
+
+    // Таймауты по умолчанию, секунды (модель в llm.json может задать свои timeout/connect_timeout).
+    // Генерация на MoE с выгрузкой в RAM бывает долгой.
+    'connect_timeout' => 5,
+    'timeout'         => 600,
+
+    // Контекст: окно модели по умолчанию (context_tokens в llm.json важнее)
+    // и доля, после которой инструменты больше не вызываются
+    'context_tokens'  => 128000,
+    'context_fill'    => 0.8,
+
+    // Инструменты
+    'tools_file'       => __DIR__ . '/storage/tool.json',
+    // Корень, внутри которого инструменты видят файлы (по умолчанию — текущая папка; или --root=...)
+    'tools_root'       => getenv('LOCAI_TOOLS_ROOT') ?: getcwd(),
+    'tool_timeout'     => 20,   // секунд на один вызов
+    'max_tool_steps'   => 32,   // раундов вызовов на один вопрос (песочнице нужно больше шагов)
+    // Программы, которые можно объявлять инструментами. Только чтение — записи пока не даём
+    'allowed_commands' => ['rg', 'cat', 'head', 'tail', 'wc', 'ls', 'file'],
+
+    // Песочницы в Docker: правила — в storage/docker.json, compose-файлы запущенных — в sandbox_dir
+    'docker_file'      => __DIR__ . '/storage/docker.json',
+    'sandbox_dir'      => __DIR__ . '/storage/sandboxes',
+
+    // Тесты: php bin/chat.php test
+    'tests_file'       => __DIR__ . '/storage/tests.json',
+    'test_results_dir' => __DIR__ . '/storage/test-results',
+];

@@ -1,0 +1,262 @@
+{
+    "tools": [
+        {
+            "name": "search",
+            "description": "Поиск по файлам проекта (ripgrep). Возвращает строки вида файл:номер_строки:текст. Не больше 20 совпадений на файл; длинные строки укорачиваются.",
+            "disabled": 0,
+            "command": ["rg", "--line-number", "--no-heading", "--color", "never", "--max-count", "20", "--max-columns", "300", "--max-columns-preview", "--", "{pattern}", "{path}"],
+            "params": {
+                "pattern": {
+                    "type": "string",
+                    "description": "Регулярное выражение (синтаксис Rust regex) или просто текст",
+                    "required": true
+                },
+                "path": {
+                    "type": "path",
+                    "description": "Папка или файл относительно корня проекта",
+                    "required": false,
+                    "default": "."
+                }
+            },
+            "max_output_chars": 8000
+        },
+        {
+            "name": "read_file",
+            "description": "Прочитать небольшой текстовый файл целиком. Большие файлы не открывает — для них используй поиск по файлу.",
+            "disabled": 0,
+            "command": ["cat", "--", "{path}"],
+            "params": {
+                "path": {
+                    "type": "path",
+                    "description": "Путь к файлу относительно корня проекта",
+                    "required": true
+                }
+            },
+            "max_file_bytes": 32768,
+            "max_output_chars": 32768
+        },
+        {
+            "name": "head_file",
+            "description": "Первые N строк файла. Подходит для больших файлов, которые нельзя прочитать целиком.",
+            "disabled": 0,
+            "command": ["head", "-n", "{lines}", "--", "{path}"],
+            "params": {
+                "lines": {
+                    "type": "integer",
+                    "description": "Сколько строк показать",
+                    "required": false,
+                    "default": "50"
+                },
+                "path": {
+                    "type": "path",
+                    "description": "Путь к файлу относительно корня проекта",
+                    "required": true
+                }
+            },
+            "max_output_chars": 8000
+        },
+        {
+            "name": "tail_file",
+            "description": "Последние N строк файла. Подходит для больших файлов и логов.",
+            "disabled": 0,
+            "command": ["tail", "-n", "{lines}", "--", "{path}"],
+            "params": {
+                "lines": {
+                    "type": "integer",
+                    "description": "Сколько строк показать",
+                    "required": false,
+                    "default": "50"
+                },
+                "path": {
+                    "type": "path",
+                    "description": "Путь к файлу относительно корня проекта",
+                    "required": true
+                }
+            },
+            "max_output_chars": 8000
+        },
+        {
+            "name": "count_lines",
+            "description": "Размер файла: число строк, слов и байт (wc). Помогает решить, читать файл целиком или частями.",
+            "disabled": 0,
+            "command": ["wc", "-l", "-w", "-c", "--", "{path}"],
+            "params": {
+                "path": {
+                    "type": "path",
+                    "description": "Путь к файлу относительно корня проекта",
+                    "required": true
+                }
+            },
+            "max_output_chars": 1000
+        },
+        {
+            "name": "list_dir",
+            "description": "Содержимое папки: файлы и подпапки с размерами (ls).",
+            "disabled": 0,
+            "command": ["ls", "-lA", "--group-directories-first", "--", "{path}"],
+            "params": {
+                "path": {
+                    "type": "path",
+                    "description": "Папка относительно корня проекта",
+                    "required": false,
+                    "default": "."
+                }
+            },
+            "max_output_chars": 8000
+        },
+        {
+            "name": "file_type",
+            "description": "Тип файла: текст, бинарный, кодировка и т.п. (file).",
+            "disabled": 0,
+            "command": ["file", "--", "{path}"],
+            "params": {
+                "path": {
+                    "type": "path",
+                    "description": "Путь к файлу относительно корня проекта",
+                    "required": true
+                }
+            },
+            "max_output_chars": 1000
+        },
+        {
+            "name": "sandbox_start",
+            "description": "Запустить песочницу (Docker: PHP CLI, composer, sqlite) с копией проекта в /tmp/workspace — чтобы выполнять и проверять код. Одна песочница за раз; если уже запущена — вернёт её id.",
+            "disabled": 0,
+            "handler": "sandbox.start",
+            "params": {
+                "php": {
+                    "type": "string",
+                    "description": "Версия PHP, например 8.3",
+                    "required": false
+                },
+                "network": {
+                    "type": "string",
+                    "description": "Сеть: none — без интернета (по умолчанию); bridge — с интернетом, если разрешено",
+                    "required": false
+                }
+            },
+            "max_output_chars": 2000
+        },
+        {
+            "name": "sandbox_exec",
+            "description": "Выполнить shell-команду (sh -c) в песочнице, в папке /tmp/workspace. Можно всё: php, composer, sqlite3, создавать и править файлы (cat > file <<'EOF' ... EOF). Возвращает код выхода, stderr и stdout.",
+            "disabled": 0,
+            "handler": "sandbox.exec",
+            "params": {
+                "command": {
+                    "type": "string",
+                    "description": "Команда для sh -c",
+                    "required": true
+                },
+                "id": {
+                    "type": "string",
+                    "description": "id песочницы; можно не указывать, если она одна",
+                    "required": false
+                },
+                "timeout": {
+                    "type": "integer",
+                    "description": "Секунд на команду (по умолчанию 30, максимум 120)",
+                    "required": false
+                }
+            },
+            "max_output_chars": 8000
+        },
+        {
+            "name": "sandbox_stop",
+            "description": "Остановить и удалить песочницу со всеми изменениями в ней.",
+            "disabled": 0,
+            "handler": "sandbox.stop",
+            "params": {
+                "id": {
+                    "type": "string",
+                    "description": "id песочницы; можно не указывать, если она одна",
+                    "required": false
+                }
+            },
+            "max_output_chars": 1000
+        },
+        {
+            "name": "sandbox_put_file",
+            "description": "Записать файл в песочницу (создаёт папки). Удобнее, чем cat с heredoc, для кода и данных любого размера до 1 МБ.",
+            "disabled": 0,
+            "handler": "sandbox.put_file",
+            "params": {
+                "path": {
+                    "type": "string",
+                    "description": "Путь относительно /tmp/workspace (или абсолютный внутри контейнера)",
+                    "required": true
+                },
+                "content": {
+                    "type": "string",
+                    "description": "Содержимое файла целиком",
+                    "required": true
+                },
+                "id": {
+                    "type": "string",
+                    "description": "id песочницы; можно не указывать, если она одна",
+                    "required": false
+                }
+            },
+            "max_output_chars": 500
+        },
+        {
+            "name": "sandbox_run",
+            "description": "Выполнить код одним вызовом: записать его в файл и запустить. Если песочница уже запущена — в ней, иначе во временной, которая сразу останавливается. Возвращает код выхода, stderr и stdout.",
+            "disabled": 0,
+            "handler": "sandbox.run",
+            "params": {
+                "code": {
+                    "type": "string",
+                    "description": "Код целиком (для PHP — с <?php)",
+                    "required": true
+                },
+                "filename": {
+                    "type": "string",
+                    "description": "Имя файла",
+                    "required": false,
+                    "default": "run.php"
+                },
+                "command": {
+                    "type": "string",
+                    "description": "Команда запуска (по умолчанию php <filename>)",
+                    "required": false
+                },
+                "php": {
+                    "type": "string",
+                    "description": "Версия PHP для временной песочницы",
+                    "required": false
+                },
+                "timeout": {
+                    "type": "integer",
+                    "description": "Секунд на выполнение (по умолчанию 30, максимум 120)",
+                    "required": false
+                }
+            },
+            "max_output_chars": 8000
+        },
+        {
+            "name": "sandbox_export",
+            "description": "Перенести файл или папку из песочницы в проект (на диск): только добавление новых и замена существующих файлов, ничего не удаляет. Используй после того, как изменения проверены в песочнице.",
+            "disabled": 0,
+            "handler": "sandbox.export",
+            "params": {
+                "path": {
+                    "type": "string",
+                    "description": "Файл или папка в песочнице, относительно /tmp/workspace",
+                    "required": true
+                },
+                "dest": {
+                    "type": "string",
+                    "description": "Куда в проекте (относительно корня); по умолчанию тот же путь",
+                    "required": false
+                },
+                "id": {
+                    "type": "string",
+                    "description": "id песочницы; можно не указывать, если она одна",
+                    "required": false
+                }
+            },
+            "max_output_chars": 4000
+        }
+    ]
+}

@@ -1,0 +1,26 @@
+{
+    "max_containers": 1,
+    "name_prefix": "locai-sb",
+    "default_profile": "php",
+    "profiles": {
+        "php": {
+            "description": "PHP CLI + composer + sqlite (pdo_sqlite, sqlite3)",
+            "dockerfile": "docker/php",
+            "image": "locai/php-sandbox:{php}",
+            "php_versions": ["8.3", "8.2"],
+            "memory": "512m",
+            "cpus": 1,
+            "pids": 128,
+            "network": "none",
+            "network_allowed": ["none"],
+            "exec_timeout": 30,
+            "exec_timeout_max": 120,
+            "put_max_bytes": 1048576,
+            "workspace": "/tmp/workspace",
+            "copy_exclude": [".git", "node_modules"],
+            "export_exclude": [".git", "node_modules", "vendor"],
+            "export_max_files": 300,
+            "export_max_bytes": 10485760
+        }
+    }
+}

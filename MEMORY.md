@@ -1,273 +1,292 @@
-# MEMORY.md — самодокументация проекта (для быстрого восстановления контекста)
+# MEMORY.md — project self-documentation (restore context fast)
 
-> Читать этот файл первым после долгого перерыва: он даёт карту проекта, ключевые
-> константы, инварианты безопасности и очередь улучшений. Подробности — в `README.md`.
-> Файл обновляем в конце каждой сессии правок (раздел «Журнал»).
+> Read this first after a long break: it gives the project map, key constants, security
+> invariants and the improvement queue. Details live in `README.md`.
+> Update at the end of every editing session (section 14, Journal).
 
-## 1. Что это
+## 1. What this is
 
-`Template/BaseModel` — заготовка PHP-агентов **LocAI**: клиент OpenAI-совместимого API
-(Strata / Ollama / vLLM / llama.cpp / OpenAI / OpenRouter), базовый класс агента с циклом
-инструментов, инструменты чтения файлов проекта и песочница в Docker.
+`Template/BaseModel` — skeleton for **LocAI** PHP agents: a client for OpenAI-compatible APIs
+(Strata / Ollama / vLLM / llama.cpp / OpenAI / OpenRouter), a base agent class with a tool loop,
+project file-reading tools and a Docker sandbox.
 
-Зависимости: только **PHP 8.1+** и расширение **`curl`**. `composer.json` нет, автозагрузка своя.
-Рекомендуется также `pcntl`/`posix` (сигналы, остановка песочниц) — без них работает, но хуже.
-Docker + Docker Compose v2 нужен только для песочниц и sandbox-тестов.
+Dependencies: **PHP 8.1+** and the **`curl`** extension only. No `composer.json`, custom autoloader.
+`pcntl`/`posix` recommended (signals, sandbox shutdown) — works without them, but worse.
+Docker + Docker Compose v2 is needed only for sandboxes and sandbox tests.
 
-Единственная точка входа — `bin/chat.php` (в нём же диспетчер всех подкоманд CLI).
-Файл справки называется **`README.md`** (не `readme.md`).
+Single entry point: `bin/chat.php` (also the dispatcher for all CLI subcommands).
+The help file is named **`README.md`** (not `readme.md`).
 
-## 2. Быстрый запуск / проверка
+## 2. Quick start / verification
 
 ```bash
-php bin/chat.php --models                 # список моделей на сервере выбранной
-php bin/chat.php "вопрос"                # один вопрос, поток
-php bin/chat.php                         # диалог: /help, /reset, /exit
-php bin/chat.php --root=/path "вопрос"   # инструменты работают в /path
+php bin/chat.php --models                 # models on the selected server
+php bin/chat.php "question"               # single question, streamed
+php bin/chat.php                          # REPL: /help, /reset, /exit
+php bin/chat.php --root=/path "question"  # tools operate in /path
 php bin/chat.php --no-tools / --no-sandbox / --no-think / --model=NAME
-php bin/chat.php llm | llm use NAME      # модели
+php bin/chat.php llm | llm use NAME
 php bin/chat.php tools list|add|edit|remove|enable|disable
 php bin/chat.php sandbox build|start|exec|put|export|list|stop|cleanup
 php bin/chat.php test --list | test [NAME...]
 ```
 
-Проверка синтаксиса после правок (быстро, без модели):
+Syntax check after edits (fast, no model):
 
 ```bash
 for f in $(find src bin -name '*.php'); do php -l "$f" >/dev/null || echo "SYNTAX $f"; done
 ```
 
-`php -l bootstrap.php config.php bin/chat.php` — тоже. Полные проверки (`test`) требуют живой
-модели, а sandbox-тесты — ещё и Docker.
+Also `php -l bootstrap.php config.php bin/chat.php`. Full checks (`test`) need a live model;
+sandbox tests also need Docker.
 
-## 3. Карта файлов
+## 3. File map
 
-| Путь | Роль |
+| Path | Role |
 |---|---|
-| `bootstrap.php` | автозагрузка `LocAI\*` → `src/<Namespace>/<Class>.php`; возвращает массив из `config.php`. Проверяет PHP 8.1+ и curl |
-| `config.php` | общие настройки (пути к `storage/*.json`, таймауты, контекст, `allowed_commands`) |
-| `bin/chat.php` | CLI: разбор `--flags` и подкоманд, вывод потока/инструментов, сигналы, статистика |
-| `src/Llm/Client.php` | curl-клиент `/v1/models`, `/v1/chat/completions`; `chat()` и `stream()` (SSE), разбор кусков, склейка tool_calls |
-| `src/Llm/Response.php` | итог запроса: `content`, `reasoning`, `finishReason`, `toolCalls`, `usage`, `seconds`; `toMessage()` |
-| `src/Llm/ModelRegistry.php` | чтение `storage/llm.json`, выбранная модель в `storage/config.json`, `apply()` → конфиг клиента, env-переопределения |
-| `src/Llm/LlmException.php` | ошибки LLM (текст показывается пользователю) |
-| `src/Agent/BaseAgent.php` | системный промпт + история + цикл инструментов + учёт контекста и лимитов |
-| `src/Agent/ChatAgent.php` | пример агента; `USAGE`/`usage()`/`usageHint()` — справка CLI в консоли |
-| `src/Tools/ToolRegistry.php` | `storage/tool.json`: загрузка, `validate()`, `save()`, `remove()`, `setEnabled()`, `apiTools()` |
-| `src/Tools/ToolRunner.php` | выполнение вызова: параметры, пути, `exec` без shell, таймаут, обрезка, `addHandler()` |
-| `src/Tools/SandboxTools.php` | обработчики `sandbox.*` для модели + подсказка в системный промпт (`HINT`) + `shutdown()` |
-| `src/Tools/ToolFailure.php` | ошибка инструмента: текст уходит **модели**, не пользователю |
-| `src/Sandbox/SandboxManager.php` | Docker: профили, build, start (compose+копия проекта), exec, putFile, listFiles, readFile, stop, cleanup, list |
-| `src/Sandbox/ProjectExporter.php` | перенос из песочницы в проект: только добавление/замена, проверки путей, атомарная запись |
-| `src/Sandbox/SandboxException.php` | ошибки песочницы |
-| `src/Support/Process.php` | `Process::run()` (argv без shell, таймаут, лимит вывода) и `Process::passthru()` |
+| `bootstrap.php` | autoloader `LocAI\*` → `src/<Namespace>/<Class>.php`; returns the array from `config.php`; checks PHP 8.1+ and curl |
+| `config.php` | global settings (paths to `storage/*.json`, timeouts, context, `allowed_commands`) |
+| `bin/chat.php` | CLI: `--flags` and subcommand parsing, stream/tool output, signals, stats |
+| `src/Llm/Client.php` | curl client for `/v1/models`, `/v1/chat/completions`; `chat()` and `stream()` (SSE), chunk parsing, tool_calls stitching |
+| `src/Llm/Response.php` | request result: `content`, `reasoning`, `finishReason`, `toolCalls`, `usage`, `seconds`; `toMessage()` |
+| `src/Llm/ModelRegistry.php` | reads `storage/llm.json`, selected model in `storage/config.json`, `apply()` → client config, env overrides |
+| `src/Llm/LlmException.php` | LLM errors (text is shown to the user) |
+| `src/Agent/BaseAgent.php` | system prompt + history + tool loop + context/limit accounting |
+| `src/Agent/ChatAgent.php` | sample agent; `USAGE`/`usage()`/`usageHint()` — CLI help text |
+| `src/Agent/ProjectMemory.php` | project memory `MEMORY.md`: loaded at startup, appended to the system prompt (truncation, console description) |
+| `src/Tools/ToolRegistry.php` | `storage/tool.json`: load, `validate()`, `save()`, `remove()`, `setEnabled()`, `apiTools()` |
+| `src/Tools/ToolRunner.php` | executing a call: params, paths, `exec` without shell, timeout, truncation, `addHandler()` |
+| `src/Tools/SandboxTools.php` | `sandbox.*` handlers for the model + system-prompt hint (`HINT`) + `shutdown()` |
+| `src/Tools/ToolFailure.php` | tool error: text goes to the **model**, not to the user |
+| `src/Sandbox/SandboxManager.php` | Docker: profiles, build, start (compose + project copy), exec, putFile, listFiles, readFile, stop, cleanup, list |
+| `src/Sandbox/ProjectExporter.php` | transfer sandbox → project: add/replace only, path checks, atomic write |
+| `src/Sandbox/SandboxException.php` | sandbox errors |
+| `src/Support/Process.php` | `Process::run()` (argv without shell, timeout, output cap) and `Process::passthru()` |
 | `src/Cli/LlmCommand.php` | `llm`, `llm use NAME` |
-| `src/Cli/ToolsCommand.php` | `tools ...` (вопрос-ответ-редактор) |
-| `src/Cli/SandboxCommand.php` | ручные песочницы |
-| `src/Cli/TestCommand.php` | `test`, отбор по именам, цветной вывод, отчёт |
-| `src/Testing/TestRunner.php` | прогон теста: фикстура, агент, `expect`-проверки, очистка |
-| `storage/llm.json` | модели (`{"models": {name: {...}}}`) |
-| `storage/config.json` | `{"model": "strata"}` — выбранная модель |
-| `storage/tool.json` | инструменты (`{"tools": [...]}`) |
-| `storage/docker.json` | правила песочниц (`profiles.php`) |
-| `storage/tests.json` | тесты агента (`{"tests": [...]}`) |
-| `storage/sandboxes/<id>/docker-compose.yml` | состояние запущенных песочниц (в `.gitignore`) |
-| `storage/test-results/<дата>.json` | отчёты тестов (в `.gitignore`) |
-| `docker/php/Dockerfile` | образ песочницы
-| `test/` | пустая папка (зарезервирована под офлайн-тесты — см. §10, пункт B3) |
+| `src/Cli/ToolsCommand.php` | `tools ...` (Q&A editor) |
+| `src/Cli/SandboxCommand.php` | manual sandboxes |
+| `src/Cli/TestCommand.php` | `test`, name filtering, colored output, report |
+| `src/Testing/TestRunner.php` | test run: fixture, agent, `expect` checks, cleanup |
+| `storage/llm.json` | models (`{"models": {name: {...}}}`) |
+| `storage/config.json` | `{"model": "strata"}` — selected model |
+| `storage/tool.json` | tools (`{"tools": [...]}`) |
+| `storage/docker.json` | sandbox rules (`profiles.php`) |
+| `storage/tests.json` | agent tests (`{"tests": [...]}`) |
+| `storage/sandboxes/<id>/docker-compose.yml` | state of running sandboxes (in `.gitignore`) |
+| `storage/test-results/<date>.json` | test reports (in `.gitignore`) |
+| `docker/php/Dockerfile` | sandbox image |
+| `test/` | offline PHP tests, no model/Docker: `php test/project_memory.php` (see §12, B2) |
 
-Строк PHP: ~3650 (самое большое: `SandboxManager` 522, `ToolRunner` 340, `Client` 283,
-`SandboxTools` 268, `ToolRegistry` 252, `BaseAgent` 248).
+PHP lines: ~3710 (largest: `SandboxManager` 522, `ToolRunner` 340, `Client` 283,
+`SandboxTools` 268, `ToolRegistry` 252, `TestRunner` 290, `BaseAgent` 248).
 
-## 4. Основной поток (кто кого зовёт)
+## 4. Main flow (who calls whom)
 
 ```
 bin/chat.php
-  └ require bootstrap.php → config (массив)
-  ├ подкоманды: sandbox → SandboxManager+SandboxCommand
-  │             tools   → ToolRegistry+ToolsCommand
-  │             llm     → ModelRegistry+LlmCommand
-  │             test    → TestRunner+TestCommand
-  └ диалог:
-      ModelRegistry::apply(config, --model)      // llm.json + env → конфиг клиента
+  └ require bootstrap.php → config (array)
+  ├ subcommands: sandbox → SandboxManager+SandboxCommand
+  │              tools   → ToolRegistry+ToolsCommand
+  │              llm     → ModelRegistry+LlmCommand
+  │              test    → TestRunner+TestCommand
+  └ REPL:
+      ModelRegistry::apply(config, --model)      // llm.json + env → client config
       new Llm\Client(config)
-      new ChatAgent(client) -> setContext() -> useTools(ToolRunner, max_tool_steps)
+      ProjectMemory::load(root, memory_file, memory_max_bytes)   // MEMORY.md -> memory block
+      new ChatAgent(client) -> setContext() -> useMemory(memory) -> useTools(ToolRunner, max_tool_steps)
       ToolRegistry (tool.json) → ToolRunner(root, timeout)
           ToolRunner::addHandler('sandbox.*') ← SandboxTools(SandboxManager, root, log)
       agent->ask(text, onDelta)
-          BaseAgent::ask(): цикл
+          BaseAgent::ask(): loop
             messages() = system(+TOOLS_HINT + hints()) + history
             client->stream()/chat()
-            есть tool_calls → runTool() → ToolRunner::run() → результат в историю
-            нет tool_calls → ответ в историю, возврат Response
-      SandboxTools::shutdown() через register_shutdown_function + pcntl-сигналы
+            tool_calls present → runTool() → ToolRunner::run() → result into history
+            no tool_calls → answer into history, return Response
+      SandboxTools::shutdown() via register_shutdown_function + pcntl signals
 ```
 
-Ошибки: `ToolFailure` → текст в историю для модели; `LlmException`/`SandboxException`/
-`RuntimeException`/`InvalidArgumentException` → `STDERR` и `exit(1)` в `bin/chat.php`.
+Errors: `ToolFailure` → text into history for the model; `LlmException`/`SandboxException`/
+`RuntimeException`/`InvalidArgumentException` → `STDERR` and `exit(1)` in `bin/chat.php`.
 
-## 5. Ключевые константы и лимиты (менять осознанно)
+## 5. Key constants and limits (change deliberately)
 
-| Где | Что | Значение |
+| Where | What | Value |
 |---|---|---|
-| `config.php` | `connect_timeout` / `timeout` | 5 / 600 с |
-| `config.php` | `context_tokens` / `context_fill` | 128000 / 0.8 (в `llm.json` важнее) |
-| `config.php` | `tool_timeout` | 20 с на вызов |
-| `config.php` | `max_tool_steps` | 32 раунда на вопрос (в `BaseAgent` дефолт 8) |
-| `config.php` | `allowed_commands` | `rg cat head tail wc ls file` — только чтение |
-| `config.php` | `tools_root` | `LOCAI_TOOLS_ROOT` или `getcwd()`; перебивается `--root` |
-| `BaseAgent` | `TOOL_RESERVE_TOKENS` | 2000 токенов резерва |
-| `BaseAgent` | `charsPerToken` | оценка 3.0, калибруется по `usage.prompt_tokens` (1.5…6.0) |
-| `BaseAgent` | `LIMIT_NOTES` | текст «инструменты закрыты» для лимитов `steps` / `context` |
-| `ToolRegistry` | `DEFAULT_MAX_OUTPUT` | 8000 символов |
-| `ToolRunner` | обрезка | по границе строки + пометка «Сузь запрос» |
+| `config.php` | `connect_timeout` / `timeout` | 5 / 600 s |
+| `config.php` | `context_tokens` / `context_fill` | 128000 / 0.8 (`llm.json` wins) |
+| `config.php` | `tool_timeout` | 20 s per call |
+| `config.php` | `max_tool_steps` | 32 rounds per question (`BaseAgent` default 8) |
+| `config.php` | `allowed_commands` | `rg cat head tail wc ls file` — read-only |
+| `config.php` | `memory_file` / `memory_max_bytes` | `MEMORY.md` / 32768 B in the system prompt (0 = memory off) |
+| `ProjectMemory` | `FILE`, `MAX_BYTES` | `MEMORY.md`, 32768 B; truncation at line boundary + note to the model |
+| `config.php` | `tools_root` | `LOCAI_TOOLS_ROOT` or `getcwd()`; overridden by `--root` |
+| `BaseAgent` | `TOOL_RESERVE_TOKENS` | 2000 tokens reserved |
+| `BaseAgent` | `charsPerToken` | estimate 3.0, calibrated by `usage.prompt_tokens` (1.5…6.0) |
+| `BaseAgent` | `LIMIT_NOTES` | "tools are closed" text for `steps` / `context` limits |
+| `ToolRegistry` | `DEFAULT_MAX_OUTPUT` | 8000 chars |
+| `ToolRunner` | truncation | at line boundary + note "Сузь запрос" (narrow the query) |
 | `SandboxManager` | `LABEL`, `PROJECT_MOUNT` | `locai.sandbox`, `/project` (ro) |
-| `SandboxManager` | id / имя контейнера | `^[a-f0-9]{6}$`, `locai-sb-<id>` |
+| `SandboxManager` | id / container name | `^[a-f0-9]{6}$`, `locai-sb-<id>` |
 | `docker.json` | `max_containers` | 1 |
-| `docker.json` | память / cpu / pids | 512m без swap / 1 / 128 |
-| `docker.json` | `exec_timeout` / `exec_timeout_max` | 30 / 120 с |
+| `docker.json` | memory / cpu / pids | 512m no swap / 1 / 128 |
+| `docker.json` | `exec_timeout` / `exec_timeout_max` | 30 / 120 s |
 | `docker.json` | `put_max_bytes` | 1 MiB |
 | `docker.json` | `export_max_files` / `export_max_bytes` | 300 / 10 MiB |
-| `SandboxTools` | `STDERR_CHARS` | 2000 симв. stderr модели |
-| коды выхода в песочнице | 124 = таймаут `timeout`, 137 = убит (таймаут или OOM → `killed`) |
+| `SandboxTools` | `STDERR_CHARS` | 2000 chars of stderr to the model |
+| sandbox exit codes | 124 = `timeout` timeout, 137 = killed (timeout or OOM → `killed`) |
 
-## 6. Конфигурация моделей (`storage/llm.json`)
+## 6. Model configuration (`storage/llm.json`)
 
-Поля модели: `description`, `api` (пока только `openai`), `base_url` (без `/v1`),
-`model` (`null` → первая из `/v1/models`), `api_key_env` (рекомендуется) / `api_key`,
-`stream`, `options` (`temperature`, `max_tokens` или `max_completion_tokens`, ...),
+Model fields: `description`, `api` (only `openai` so far), `base_url` (no `/v1`),
+`model` (`null` → first from `/v1/models`), `api_key_env` (recommended) / `api_key`,
+`stream`, `options` (`temperature`, `max_tokens` or `max_completion_tokens`, ...),
 `headers`, `context_tokens`, `timeout`, `connect_timeout`.
 
-Приоритет значений: `LOCAI_BASE_URL` / `LOCAI_MODEL` / `LOCAI_API_KEY` > модель из `llm.json` >
-`config.php`. Если `api_key_env` задан, а переменной нет — `ModelRegistry::apply()` сразу бросает
-`LlmException` с именем переменной.
+Priority: `LOCAI_BASE_URL` / `LOCAI_MODEL` / `LOCAI_API_KEY` > model from `llm.json` >
+`config.php`. If `api_key_env` is set but the variable is missing, `ModelRegistry::apply()`
+throws `LlmException` naming the variable.
 
-Сейчас описаны: `strata` (127.0.0.1:8081, `qwen3.8-flash-next-iq3_xxs`, выбрана),
-`ollama` (127.0.0.1:11434, qwen3:8b), `openai` (ключ `OPENAI_API_KEY`).
+Currently defined: `strata` (127.0.0.1:8081, `qwen3.8-flash-next-iq3_xxs`, selected),
+`ollama` (127.0.0.1:11434, qwen3:8b), `openai` (key `OPENAI_API_KEY`).
 
-## 7. Инструменты (`storage/tool.json`)
+## 7. Tools (`storage/tool.json`)
 
-Активные по умолчанию: `search` (rg), `read_file` (cat, `max_file_bytes` 32768),
+Active by default: `search` (rg), `read_file` (cat, `max_file_bytes` 32768),
 `head_file`, `tail_file`, `count_lines` (wc), `list_dir` (ls), `file_type` (file),
 `sandbox_start`, `sandbox_exec`, `sandbox_stop`, `sandbox_put_file`, `sandbox_run`, `sandbox_export`.
 
-Формат: `name`, `description`, `disabled`, `command` (argv; `{param}` — подстановка) **или**
-`handler` (встроенный: `sandbox.start|exec|stop|put_file|run|export`), `params`
+Format: `name`, `description`, `disabled`, `command` (argv; `{param}` substitution) **or**
+`handler` (builtin: `sandbox.start|exec|stop|put_file|run|export`), `params`
 (`type`: `string|integer|path`, `required`, `default`), `max_output_chars`, `max_file_bytes`.
 
-Правила `ToolRegistry::validate()`: имя `^[a-z][a-z0-9_]{1,40}$`; описание обязательно;
-`command` и `handler` взаимоисключающи; каждый `{...}` в команде обязан иметь параметр и
-наоборот; программа — из `allowed_commands`; `max_output_chars >= 100`.
+`ToolRegistry::validate()` rules: name `^[a-z][a-z0-9_]{1,40}$`; description required;
+`command` and `handler` are mutually exclusive; every `{...}` in the command must have a param
+and vice versa; program must come from `allowed_commands`; `max_output_chars >= 100`.
 
-Инструменты с `handler` доступны модели только если обработчик зарегистрирован
-(`ToolRunner::names()`), их описание/включение правится через `tools`, команда — нет.
+Tools with `handler` are visible to the model only if the handler is registered
+(`ToolRunner::names()`); their description/enabled state is edited via `tools`, the command is not.
 
-## 8. Песочница
+## 8. Sandbox
 
-- `compose`-файл генерируется менеджером (JSON как YAML) в `storage/sandboxes/<id>/`;
-  опасные опции неоткуда взяться: `cap_drop: ALL`, `no-new-privileges`, `init: true`,
-  `command: sleep infinity`, пользователь `sandbox` (uid 1000), проект только чтением в `/project`,
-  копируется `tar|tar` в `/tmp/workspace` (исключения `copy_exclude`).
-- Состояние — в метках Docker (`locai.id/profile/php/network/project/workspace/owner/started`),
-  отдельного state-файла нет; поэтому `list`/`stop` работают из любого процесса.
-- `owner = pid` агента → `cleanup()` удаляет осиротевшие (проверяет `/proc/<pid>/cmdline` на `php`);
-  `owner = 0` (запущено через `sandbox start`) автоматом не трогается.
-- Модель видит только песочницы своего сеанса (`SandboxTools::$started`); `id` можно не указывать,
-  если она одна.
-- `sandbox_export` = единственный способ изменить файлы проекта: без удалений, без симлинков,
-  без `..`/абсолютных путей, лимиты проверяются до первой записи, запись атомарная
-  (`<target>.locai-<hex>.tmp` + `rename`), права существующего файла сохраняются, одинаковые
-  файлы не перезаписываются.
-- Если часть файлов не скопировалась (нет прав на чтение у uid 1000) — предупреждение в лог и в
-  ответ модели (`copyWarnings`).
-- Страты/заметка: Strata слушает `127.0.0.1`, из контейнера недоступна при сети `none`.
+- The `compose` file is generated by the manager (JSON as YAML) in `storage/sandboxes/<id>/`;
+  dangerous options cannot appear from anywhere: `cap_drop: ALL`, `no-new-privileges`,
+  `init: true`, `command: sleep infinity`, user `sandbox` (uid 1000), project mounted read-only
+  at `/project`, project copied via `tar|tar` into `/tmp/workspace` (with `copy_exclude`).
+- State lives in Docker labels (`locai.id/profile/php/network/project/workspace/owner/started`),
+  there is no state file — so `list`/`stop` work from any process.
+- `owner = pid` of the agent → `cleanup()` removes orphaned ones (checks `/proc/<pid>/cmdline`
+  for `php`); `owner = 0` (started via `sandbox start`) is never touched automatically.
+- The model sees only sandboxes of its own session (`SandboxTools::$started`); `id` may be
+  omitted when there is exactly one.
+- `sandbox_export` is the only way to change project files: no deletions, no symlinks,
+  no `..`/absolute paths, limits are checked before the first write, writes are atomic
+  (`<target>.locai-<hex>.tmp` + `rename`), permissions of an existing file are preserved,
+  identical files are not rewritten.
+- If some files could not be copied (uid 1000 lacks read permission) — a warning goes to the
+  log and to the model's answer (`copyWarnings`).
+- Strata note: Strata listens on `127.0.0.1`, unreachable from a container with network `none`.
 
-## 9. Тесты агента (`storage/tests.json`)
+## 9. Agent tests (`storage/tests.json`)
 
-10 тестов: `chat_basic`, `search_class`, `read_small_file`, `big_file_fallback`,
+10 tests: `chat_basic`, `search_class`, `read_small_file`, `big_file_fallback`,
 `project_update`, `project_no_delete`, `sandbox_fib`, `sandbox_sqlite`, `sandbox_no_network`,
-`sandbox_timeout`. Каждый — новый агент с чистой историей; `requires: ["sandbox"]` → SKIP без Docker.
+`sandbox_timeout`. Each gets a fresh agent with a clean history; `requires: ["sandbox"]` → SKIP
+without Docker.
 
-Формат: `name`, `description`, `prompt`, `system?`, `options?`, `requires?`, `max_tool_steps?`,
-`files?` (текст или массив частей; `{"repeat": "... {n} ...", "times": N}`), `project_root?`
-(осторожно: реальный корень), `expect`: `answer_contains`, `answer_not_contains`, `answer_regex`,
-`tools_called` (`"a|b"` = хотя бы один), `tools_not_called`, `max_tool_calls`, `max_seconds`,
-`sandbox_stopped`, `files_unchanged`, `files_contain`, `files_exist`.
+Format: `name`, `description`, `prompt`, `system?`, `options?`, `requires?`, `max_tool_steps?`,
+`files?` (text or array of parts; `{"repeat": "... {n} ...", "times": N}`), `project_root?`
+(careful: the real project root), `expect`: `answer_contains`, `answer_not_contains`,
+`answer_regex`, `tools_called` (`"a|b"` = at least one), `tools_not_called`, `max_tool_calls`,
+`max_seconds`, `sandbox_stopped`, `files_unchanged`, `files_contain`, `files_exist`.
 
-Фикстура — временная папка `locai-test-*` в `sys_get_temp_dir()` с `chmod 0755` (иначе контейнер
-не прочитает), удаляется только своя папка. Отчёт — `storage/test-results/<Ymd-His-ms>.json`,
-код выхода 1 при провале.
+Fixture — a temp folder `locai-test-*` in `sys_get_temp_dir()` with `chmod 0755` (otherwise the
+container cannot read it); only that own folder is deleted. Report —
+`storage/test-results/<Ymd-His-ms>.json`, exit code 1 on failure.
 
-## 10. Инварианты (не нарушать при правках)
+## 10. Invariants (do not break when editing)
 
-1. Системный промпт и состав инструментов постоянны между запросами и идут первыми —
-   иначе рвётся переиспользование KV-контекста (REUSED) на Strata.
-2. `reasoning` в историю не кладём (экономия контекста).
-3. Инструменты: без shell (`proc_open` argv), только `allowed_commands`, пути строго внутри
-   корня (`realpath` + префикс), лимиты вывода/размера, таймаут.
-4. Модель не может удалить файл проекта; удаление — только списком в ответе пользователю.
-5. Ошибки инструментов — текст для модели + подсказка «Другие инструменты: ...».
-6. После лимита шагов/контекста инструменты не предлагаются; если модель всё равно просит
-   инструмент (Qwen пишет `<tool_call>`), ответ помечается `finishReason: tool_limit`.
-7. Неудачный вопрос полностью вырезается из истории (`array_splice($this->history, $mark)`).
-8. Песочницы сеанса останавливаются при любом выходе (`register_shutdown_function` + сигналы).
-9. Любые пути от модели нормализуются; `..`, `\`, NUL, абсолютные — отказ.
-10. Файлы состояния (`.gitignore`): `storage/sandboxes/`, `storage/test-results/`.
+1. The system prompt (base prompt + project memory block + tool hints) and the tool set stay constant
+   across requests and come first — otherwise
+   KV-context reuse (REUSED) on Strata breaks.
+2. `reasoning` is not put into history (context saving).
+3. Tools: no shell (`proc_open` argv), only `allowed_commands`, paths strictly inside the root
+   (`realpath` + prefix), output/size limits, timeout.
+4. The model cannot delete a project file; deletion is only a list in the answer to the user.
+5. Tool errors — text for the model + hint "Other tools: ...".
+6. After the steps/context limit tools are no longer offered; if the model still asks for a tool
+   (Qwen writes `<tool_call>`), the answer is marked `finishReason: tool_limit`.
+7. A failed question is removed from history completely (`array_splice($this->history, $mark)`).
+8. Session sandboxes are stopped on any exit (`register_shutdown_function` + signals).
+9. Any path from the model is normalized; `..`, `\`, NUL, absolute → rejected.
+10. State files (in `.gitignore`): `storage/sandboxes/`, `storage/test-results/`.
 
-## 11. «Хочу изменить X → куда смотреть»
+## 11. "I want to change X → where to look"
 
-| Задача | Файл/место |
+| Task | File / place |
 |---|---|
-| Добавить/изменить инструмент | `storage/tool.json` + `src/Cli/ToolsCommand.php`; валидация — `ToolRegistry::validate()` |
-| Новый встроенный обработчик | `ToolRegistry::HANDLERS` + `SandboxTools::register()` (или свой `addHandler`) + запись в `tool.json` |
-| Новая модель/протокол | `ModelRegistry` (поля, `apply()`), `Client` (запросы), при другом протоколе — новый адаптер |
-| Промпт/цикл агента, учёт контекста | `src/Agent/BaseAgent.php` (`TOOLS_HINT`, `LIMIT_NOTES`, `ask()`, `calibrate()`) |
-| Текст справки в чате | `src/Agent/ChatAgent.php::USAGE` |
-| Флаги/вывод CLI, статистика | `bin/chat.php` |
-| Правила Docker, лимиты песочниц | `storage/docker.json` + `SandboxManager::compose()`, `pick()`, `exec()` |
-| Безопасность переноса в проект | `src/Sandbox/ProjectExporter.php` (`checkTarget`, `write`, `normalize`) |
-| Запуск внешних процессов | `src/Support/Process.php` |
-| Тесты агента | `storage/tests.json` + `src/Testing/TestRunner.php::check()` |
+| Add/change a tool | `storage/tool.json` + `src/Cli/ToolsCommand.php`; validation — `ToolRegistry::validate()` |
+| New builtin handler | `ToolRegistry::HANDLERS` + `SandboxTools::register()` (or own `addHandler`) + entry in `tool.json` |
+| New model/protocol | `ModelRegistry` (fields, `apply()`), `Client` (requests); for another protocol — a new adapter |
+| Prompt/agent loop, context accounting | `src/Agent/BaseAgent.php` (`TOOLS_HINT`, `LIMIT_NOTES`, `ask()`, `calibrate()`) |
+| Project memory (MEMORY.md) loading/limits | `src/Agent/ProjectMemory.php` (`load`, `appendTo`, `describe`) + `config.php` memory_* + `bin/chat.php` --no-memory |
+| Help text in chat | `src/Agent/ChatAgent.php::USAGE` |
+| CLI flags/output, statistics | `bin/chat.php` |
+| Docker rules, sandbox limits | `storage/docker.json` + `SandboxManager::compose()`, `pick()`, `exec()` |
+| Transfer-to-project security | `src/Sandbox/ProjectExporter.php` (`checkTarget`, `write`, `normalize`) |
+| Running external processes | `src/Support/Process.php` |
+| Agent tests | `storage/tests.json` + `src/Testing/TestRunner.php::check()` |
 
-## 12. Очередь самоулучшений (найдено при обходе проекта)
+## 12. Self-improvement queue (found while walking the project)
 
-Блокеры / баги:
-- **B1. Сеть `bridge` описана, но запрещена.** В `tool.json` у `sandbox_start` описание обещает
-  `bridge`, а `docker.json → network_allowed: ["none"]`; `pick()` отклонит. Либо добавить
-  `"bridge"` в `network_allowed`, либо убрать упоминание из описания/README.
+Blockers / bugs:
+- **B1. Network `bridge` is described but forbidden.** `tool.json` `sandbox_start` description
+  promises `bridge`, while `docker.json → network_allowed: ["none"]`; `pick()` rejects it. Either
+  add `"bridge"` to `network_allowed`, or drop the mention from the description/README.
 
-Долг:
-- **B2. Нет офлайн-тестов кода.** `test/` пуста; все тесты гоняются на живой модели. Стоит добавить
-  простые PHP-тесты без LLM/Docker: нормализация путей и отказ `..`/симлинков (`ProjectExporter`),
-  `ToolRegistry::validate()`, `ToolRunner::resolvePath()/truncate()`, `ModelRegistry::apply()`
-  с env-переопределениями, разбор SSE (`Client::consumeChunk`) на фиксированных чанках.
-- **B3. История не ужимается.** `BaseAgent` только перестаёт предлагать инструменты; длинные
-  сеансы не сжимаются и не обрезаются. Варианты: скользящее окно, свёртка старых шагов,
-  удаление старых `role: tool` при сохранении последних N.
-- **B4. Нет `composer.json`/PSR-4** (автозагрузка своя) — мешает IDE и сторонним тестам; можно
-  добавить `composer.json` с `autoload.psr-4` без изменения рантайма.
-- **B5. Запись `storage/config.json` не атомарна** (`file_put_contents`), в отличие от `tool.json`
-  (tmp + rename). Мелочь, но единообразие полезно.
-- **B6. Нет команды `llm add`** — модель добавляется только правкой `llm.json` вручную.
-- **B7. Остатки временных файлов экспорта.** При неудачном `rename` `ProjectExporter` удаляет
-  `.tmp`, но при падении процесса между `file_put_contents` и `rename` в проекте может остаться
-  `*.locai-*.tmp`; стоит чистить при старте и/или добавить в `.gitignore`.
-- **B8. `max_tokens` vs `max_completion_tokens`.** В `Client::payload` дефолты включают
-  `max_tokens`; для новых моделей OpenAI нужен `max_completion_tokens` (сейчас только через
-  `options` в `llm.json`) — можно нормализовать по флагу модели.
-- **B9. Нет `LICENSE`** и короткого раздела «как подключить своего агента» в README есть,
-  но нет описания расширяемости инструментов/агентов в `MEMORY`-стиле.
+Debt:
+- **B2. Offline code tests (started).** `test/project_memory.php` checks project memory without a model or
+  Docker (`php test/project_memory.php`). Still to add: path normalization and rejection of `..`/symlinks
+  (`ProjectExporter`), `ToolRegistry::validate()`, `ToolRunner::resolvePath()/truncate()`,
+  `ModelRegistry::apply()` with env overrides, SSE parsing (`Client::consumeChunk`) on fixed chunks.
+- **B3. History is never compacted.** `BaseAgent` only stops offering tools; long sessions are not
+  compressed or trimmed. Options: sliding window, folding old steps, dropping old `role: tool`
+  messages while keeping the last N.
+- **B4. No `composer.json`/PSR-4** (autoloader is custom) — hurts IDEs and third-party tests;
+  a `composer.json` with `autoload.psr-4` can be added without changing runtime.
+- **B5. Writing `storage/config.json` is not atomic** (`file_put_contents`), unlike `tool.json`
+  (tmp + rename). Minor, but consistency is useful.
+- **B6. No `llm add` command** — a model is added only by editing `llm.json` by hand.
+- **B7. Leftover export temp files.** On a failed `rename` `ProjectExporter` deletes the `.tmp`, but
+  if the process dies between `file_put_contents` and `rename` a `*.locai-*.tmp` may stay in the
+  project; clean it at startup and/or add it to `.gitignore`.
+- **B8. `max_tokens` vs `max_completion_tokens`.** `Client::payload` defaults include `max_tokens`;
+  new OpenAI models need `max_completion_tokens` (currently only via `options` in `llm.json`) —
+  could be normalized by a model flag.
+- **B9. No `LICENSE`**; README has a short "how to plug in your own agent" section, but there is no
+  MEMORY-style description of tool/agent extensibility.
 
-## 13. Как проверять правки
+## 13. How to verify edits
 
-1. `php -l` по всем `*.php` (см. §2) — всегда.
-2. `php bin/chat.php tools list` / `llm` / `sandbox list` — быстрые проверки без сети.
-3. `php bin/chat.php test chat_basic` — нужна живая модель; `test sandbox_fib` — модель + Docker.
-4. Правки песочницы/экспорта проверять в самой песочнице (`sandbox_run`), затем
-   `sandbox_export` и `git diff`.
-5. После любой правки — дописать строку в §14.
+1. `php -l` over all `*.php` (see §2) — always.
+2. `php bin/chat.php tools list` / `llm` / `sandbox list` — quick checks without network.
+3. `php bin/chat.php --no-sandbox --no-tools hi` — checks the [memory] line in the console and the system prompt build
+4. `php test/project_memory.php` — offline test of project memory (no model, no Docker)
+5. `php bin/chat.php test chat_basic` — needs a live model; `test sandbox_fib` — model + Docker.
+6. Verify sandbox/export changes inside the sandbox itself (`sandbox_run`), then
+   `sandbox_export` and `git diff`.
+7. After any edit — append a line to §14.
 
-## 14. Журнал изменений (дописывать сверху вниз, дата — что сделано — проверка)
+## 14. Change journal (append top-down: date — what was done — verification)
 
-- 2026-12-02 — создан `MEMORY.md` (обход проекта, карта файлов, константы, инварианты, очередь B1…B10).
-  Проверка: `php -l` всех файлов — 0 ошибок; найдены расхождения B1 (`bridge`).
+- 2026-12-02 — project memory: new `src/Agent/ProjectMemory.php` loads `MEMORY.md` from the project root,
+  `BaseAgent::useMemory()` appends it to the system prompt (after the base prompt, before tool hints, so the
+  prefix stays stable); `bin/chat.php` loads it and prints the `[memory] Память проекта загружена: ...` line
+  (also `--no-memory`; `config.php` `memory_file`/`memory_max_bytes` = 32768 B; truncation at line boundary with
+  a note to the model); tests get no memory block. Check: `php -l` clean; offline checks for load / truncation /
+  rejected paths / prompt order; payload check against a fake OpenAI-compatible server — system prompt
+  byte-identical across requests, memory counted in `contextUsed()` (~6100 tokens for this MEMORY.md).
+  Added the first offline test `test/project_memory.php` (starts B2: no model, no Docker).
+- 2026-12-02 — MEMORY.md translated to English and condensed (context size); line counts refreshed
+  (`wc -l`: 3593 PHP lines total). Check: file re-read, structure/section numbers unchanged.
+- 2026-12-02 — created MEMORY.md (project walk, file map, constants, invariants, queue B1…B9).
+  Check: `php -l` of all files — 0 errors; found the B1 (`bridge`) mismatch.

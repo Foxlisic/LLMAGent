@@ -26,6 +26,10 @@ return [
     // Программы, которые можно объявлять инструментами. Только чтение — записи пока не даём
     'allowed_commands' => ['rg', 'cat', 'head', 'tail', 'wc', 'ls', 'file'],
 
+    // Память проекта: MEMORY.md в корне дописывается к системному промпту при старте агента
+    'memory_file'      => 'MEMORY.md',
+    'memory_max_bytes' => 32768,   // байт в системном промпте; 0 — не подгружать память
+
     // Песочницы в Docker: правила — в storage/docker.json, compose-файлы запущенных — в sandbox_dir
     'docker_file'      => __DIR__ . '/storage/docker.json',
     'sandbox_dir'      => __DIR__ . '/storage/sandboxes',

@@ -136,6 +136,7 @@ final class TestRunner
             $this->sandbox->register($runner);
         }
 
+        // память проекта тестам не подмешиваем: системный промпт теста должен быть ровно тем, что задан
         $options = $test['options'] ?? [];
         $agent = isset($test['system'])
             ? new ChatAgent($this->client, $test['system'], $options)

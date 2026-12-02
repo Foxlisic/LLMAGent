@@ -14,10 +14,12 @@
 //   --no-tools                         без инструментов
 //   --no-sandbox                       без песочницы (инструменты sandbox_* не предлагаются)
 //   --no-think                         не показывать размышления модели
+//   --no-memory                        не подгружать память проекта (MEMORY.md) в системный промпт
 
 declare(strict_types=1);
 
 use LocAI\Agent\ChatAgent;
+use LocAI\Agent\ProjectMemory;
 use LocAI\Cli\LlmCommand;
 use LocAI\Cli\SandboxCommand;
 use LocAI\Cli\TestCommand;
@@ -82,7 +84,29 @@ try {
         exit(0);
     }
 
-    $agent = (new ChatAgent($client))->setContext($config['context_tokens'], $config['context_fill']);
+    // Память проекта: MEMORY.md в корне дописываем к системному промпту — контекст не теряется после перезапуска
+    $memoryRoot = is_string($flags['root'] ?? null) ? $flags['root'] : $config['tools_root'];
+    $memoryFile = (string) ($config['memory_file'] ?? ProjectMemory::FILE);
+    $memory = isset($flags['no-memory'])
+        ? null
+        : ProjectMemory::load(
+            $memoryRoot,
+            $memoryFile,
+            isset($config['memory_max_bytes']) ? (int) $config['memory_max_bytes'] : null,
+        );
+    $reportMemory = static function () use ($memory, $memoryFile, $memoryRoot, $flags, $dim): void {
+        if ($memory !== null) {
+            echo $dim('[memory] Память проекта загружена: '), $memory->describe(), PHP_EOL;
+        } elseif (isset($flags['no-memory'])) {
+            echo $dim('[memory] Память проекта отключена (--no-memory)'), PHP_EOL;
+        } else {
+            echo $dim("[memory] Память проекта не найдена: {$memoryFile} в корне {$memoryRoot}"), PHP_EOL;
+        }
+    };
+    $agent = (new ChatAgent($client))
+        ->setContext($config['context_tokens'], $config['context_fill'])
+        ->useMemory($memory);
+
     $runner = null;
     if (!isset($flags['no-tools'])) {
         $root = is_string($flags['root'] ?? null) ? $flags['root'] : $config['tools_root'];
@@ -139,6 +163,7 @@ try {
     };
 
     if ($args !== []) {
+        $reportMemory();
         $ask(implode(' ', $args));
         exit(0);
     }
@@ -146,6 +171,7 @@ try {
     echo 'Модель: ', $config['llm'], ' (', $client->model(), ')';
     echo $runner === null ? '' : '. Инструменты: ' . implode(', ', $runner->names());
     echo ChatAgent::usageHint(), PHP_EOL;
+    $reportMemory();
     while (true) {
         echo PHP_EOL, '> ';
         $line = readInput();

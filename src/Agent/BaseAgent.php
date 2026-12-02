@@ -47,6 +47,8 @@ abstract class BaseAgent
     protected float $contextFill = 0.8;
     /** Символов на токен: грубая оценка, уточняется по usage от сервера */
     protected float $charsPerToken = 3.0;
+    /** Память проекта (MEMORY.md): постоянный блок в конце системного промпта */
+    protected ?ProjectMemory $memory = null;
     /** @var (callable(string, string, string): void)|null */
     protected $onTool = null;
 
@@ -74,6 +76,16 @@ abstract class BaseAgent
     {
         $this->contextTokens = $tokens;
         $this->contextFill = $fill;
+        return $this;
+    }
+
+    /**
+     * Память проекта (ProjectMemory::load()) — дописывается к системному промпту.
+     * Блок постоянен между запросами, поэтому начало контекста по-прежнему переиспользуется сервером.
+     */
+    public function useMemory(?ProjectMemory $memory): static
+    {
+        $this->memory = $memory;
         return $this;
     }
 
@@ -190,7 +202,9 @@ abstract class BaseAgent
     /** Полный список сообщений для API */
     protected function messages(): array
     {
-        $system = $this->systemPrompt();
+        $system = $this->memory !== null
+            ? $this->memory->appendTo($this->systemPrompt())
+            : $this->systemPrompt();
         if ($this->tools !== null) {
             $system .= self::TOOLS_HINT;
             $hints = $this->tools->hints();

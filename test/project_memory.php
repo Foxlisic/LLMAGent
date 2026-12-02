@@ -77,7 +77,8 @@ $pos = [
 ];
 $check(!in_array(false, $pos, true), 'system prompt has base prompt, memory and tools hint');
 $check($pos['base'] < $pos['memory'] && $pos['memory'] < $pos['tools'], 'order: prompt → memory → tools hint');
-$check(str_contains($sys, 'Журнал изменений'), 'memory asks to update its journal after edits');
+$check(str_contains($sys, 'JOURNAL.md'), 'memory asks to update JOURNAL.md and says history lives there');
+$check(!str_contains($sys, 'Журнал изменений'), 'journal itself is not embedded in memory');
 $check(!str_contains($messages($without), 'Память проекта'), 'no memory → no memory block');
 $check($with->contextUsed() > $without->contextUsed(), 'memory is counted in contextUsed()');
 $check($with->history() === [], 'memory is not written into history');

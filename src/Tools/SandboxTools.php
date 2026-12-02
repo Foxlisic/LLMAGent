@@ -52,6 +52,33 @@ final class SandboxTools
         $runner->addHandler('sandbox.put_file', fn (array $v) => $this->putFile($v), self::HINT);
         $runner->addHandler('sandbox.run', fn (array $v, int $max) => $this->run($v, $max), self::HINT);
         $runner->addHandler('sandbox.export', fn (array $v) => $this->export($v), self::HINT);
+        // Описание sandbox_start строится по docker.json: модель не должна обещать себе сеть, которую запретили
+        $runner->describeHandler('sandbox.start', $this->startDescription(), ['network' => $this->networkDescription()]);
+    }
+
+    /** Что модель видит о запуске песочницы: какие сети реально разрешены профилем */
+    private function startDescription(): string
+    {
+        $net = $this->manager->networkOptions();
+        $network = count($net['allowed']) > 1
+            ? 'Сети: ' . implode(', ', $net['allowed']) . ' (по умолчанию ' . $net['default'] . ').'
+            : 'Сеть только ' . $net['allowed'][0] . ' — без интернета.';
+        return 'Запустить песочницу (Docker: PHP CLI, composer, sqlite) с копией проекта в /tmp/workspace '
+            . '— чтобы выполнять и проверять код. Одна песочница за раз; если уже запущена — вернёт её id. '
+            . $network;
+    }
+
+    /** Описание параметра network: ровно список из storage/docker.json → network_allowed */
+    private function networkDescription(): string
+    {
+        $net = $this->manager->networkOptions();
+        $list = implode('; ', array_map(
+            static fn (string $n): string => $n . ' — ' . SandboxManager::networkLabel($n),
+            $net['allowed'],
+        ));
+        return count($net['allowed']) > 1
+            ? "Сеть: {$list}; по умолчанию {$net['default']}"
+            : "Сеть: {$list}. Другие сети профилем запрещены (storage/docker.json → network_allowed), указать другую нельзя";
     }
 
     /** Удалить осиротевшие песочницы (агент упал, не остановив их). Ошибки Docker — молча: песочница может и не понадобиться */

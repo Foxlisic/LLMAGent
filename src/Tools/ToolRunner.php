@@ -16,7 +16,10 @@ namespace LocAI\Tools;
 final class ToolRunner
 {
     private string $root;
-    /** @var array<string, array{fn: callable, hint: ?string}> обработчики инструментов с полем handler */
+    /**
+     * @var array<string, array{fn: callable, hint: ?string, description: ?string, params: array<string, string>}>
+     *      обработчики инструментов с полем handler
+     */
     private array $handlers = [];
 
     public function __construct(
@@ -48,17 +51,60 @@ final class ToolRunner
      */
     public function addHandler(string $name, callable $fn, ?string $hint = null): void
     {
-        $this->handlers[$name] = ['fn' => $fn, 'hint' => $hint];
+        $this->handlers[$name] = ['fn' => $fn, 'hint' => $hint, 'description' => null, 'params' => []];
     }
 
-    /** Описание доступных инструментов для API: активные, и у которых есть обработчик (если он нужен) */
+    /**
+     * Уточнить то, что модель видит об инструменте: его описание и описания параметров.
+     * Нужно встроенным инструментам, чьи возможности зависят от настроек (например, какие сети
+     * разрешены песочнице). В tool.json остаётся базовый текст — здесь он становится точным.
+     * Вызывать один раз при регистрации: описание инструментов не должно меняться между запросами.
+     * @param array<string, string> $params описания параметров (подменяются только существующие)
+     */
+    public function describeHandler(string $handler, ?string $description = null, array $params = []): void
+    {
+        if (!isset($this->handlers[$handler])) {
+            return; // обработчик не подключён — инструмент и так не предлагается модели
+        }
+        $this->handlers[$handler]['description'] = $description;
+        $this->handlers[$handler]['params'] = $params;
+    }
+
+    /**
+     * Описание доступных инструментов для API: активные, и у которых есть обработчик (если он нужен).
+     * Для handler-инструментов применяет уточнения из describeHandler().
+     */
     public function apiTools(): array
     {
         $names = array_flip($this->names());
-        return array_values(array_filter(
-            $this->registry->apiTools(),
-            static fn (array $t) => isset($names[$t['function']['name']]),
-        ));
+        $tools = [];
+        foreach ($this->registry->apiTools() as $t) {
+            $name = $t['function']['name'];
+            if (!isset($names[$name])) {
+                continue;
+            }
+            $handler = $this->registry->get($name)['handler'] ?? null;
+            if ($handler === null || !isset($this->handlers[$handler])) {
+                $tools[] = $t;
+                continue;
+            }
+            $info = $this->handlers[$handler];
+            if ($info['description'] !== null) {
+                $t['function']['description'] = $info['description'];
+            }
+            if ($info['params'] !== []) {
+                // properties у ToolRegistry — объект (иначе в запросе был бы [] вместо {}): правим через массив
+                $props = (array) ($t['function']['parameters']['properties'] ?? []);
+                foreach ($info['params'] as $param => $text) {
+                    if (isset($props[$param])) {
+                        $props[$param]['description'] = $text;
+                    }
+                }
+                $t['function']['parameters']['properties'] = (object) $props;
+            }
+            $tools[] = $t;
+        }
+        return $tools;
     }
 
     /** @return string[] имена инструментов, которые модель может вызвать */

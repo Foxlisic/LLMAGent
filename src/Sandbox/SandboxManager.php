@@ -20,6 +20,8 @@ final class SandboxManager
     private const LABEL = 'locai.sandbox';
     /** Где внутри контейнера лежит проект (только чтение), откуда он копируется в workspace */
     private const PROJECT_MOUNT = '/project';
+    /** Режимы сети, которые вообще умеет песочница. host и монтирование docker.sock недоступны всегда */
+    private const NETWORK_MODES = ['none', 'bridge'];
 
     private array $config;
 
@@ -40,6 +42,34 @@ final class SandboxManager
             throw new SandboxException("{$configFile}: ожидается JSON с непустым profiles");
         }
         $this->config = $config;
+        self::checkNetworks($config);
+    }
+
+    /**
+     * Правила сетей из docker.json проверяются сразу: только режимы из NETWORK_MODES, и значение
+     * по умолчанию — среди разрешённых. Иначе описание инструмента sandbox_start расходится с тем,
+     * что действительно разрешено: модель обещает себе интернет, которого нет.
+     */
+    private static function checkNetworks(array $config): void
+    {
+        foreach ($config['profiles'] as $name => $profile) {
+            $allowed = $profile['network_allowed'] ?? ['none'];
+            if (!is_array($allowed) || $allowed === []) {
+                throw new SandboxException("Профиль «{$name}»: network_allowed — непустой список");
+            }
+            foreach ($allowed as $net) {
+                if (!in_array($net, self::NETWORK_MODES, true)) {
+                    throw new SandboxException(sprintf(
+                        'Профиль «%s»: сеть «%s» недопустима. Разрешено: %s',
+                        $name, (string) $net, implode(', ', self::NETWORK_MODES),
+                    ));
+                }
+            }
+            $default = $profile['network'] ?? $allowed[0];
+            if (!in_array($default, $allowed, true)) {
+                throw new SandboxException("Профиль «{$name}»: network «{$default}» не входит в network_allowed");
+            }
+        }
     }
 
     public function profiles(): array
@@ -54,6 +84,31 @@ final class SandboxManager
         $profile = $this->config['profiles'][$name]
             ?? throw new SandboxException("Нет профиля «{$name}». Есть: " . implode(', ', array_keys($this->config['profiles'])));
         return $profile + ['name' => $name];
+    }
+
+    /**
+     * Сети профиля: что разрешено и что по умолчанию — чтобы описание инструмента sandbox_start
+     * совпадало с правилами docker.json.
+     * @return array{default: string, allowed: string[]}
+     */
+    public function networkOptions(?string $profileName = null): array
+    {
+        $profile = $this->profile($profileName);
+        $allowed = array_values(array_map('strval', $profile['network_allowed'] ?? ['none']));
+        return [
+            'default' => (string) ($profile['network'] ?? $allowed[0]),
+            'allowed' => $allowed,
+        ];
+    }
+
+    /** Что режим сети даёт песочнице — для описаний, чтобы модель не гадала */
+    public static function networkLabel(string $network): string
+    {
+        return match ($network) {
+            'none'   => 'без интернета',
+            'bridge' => 'с интернетом (видно и сервисы хоста, слушающие 0.0.0.0; 127.0.0.1 внутри контейнера — это сам контейнер)',
+            default  => $network,
+        };
     }
 
     public function image(array $profile, string $php): string
@@ -108,7 +163,8 @@ final class SandboxManager
         $log ??= static fn () => null;
         $profile = $this->profile($params['profile'] ?? null);
         $php = $this->pick($params['php'] ?? null, $profile['php_versions'], 'версия PHP');
-        $network = $this->pick($params['network'] ?? $profile['network'] ?? 'none', $profile['network_allowed'] ?? ['none'], 'сеть');
+        $net = $this->networkOptions($profile['name']);
+        $network = $this->pick($params['network'] ?? $net['default'], $net['allowed'], 'сеть');
 
         $project = realpath($projectRoot);
         if ($project === false || !is_dir($project)) {
@@ -142,6 +198,10 @@ final class SandboxManager
         file_put_contents($dir . '/docker-compose.yml', json_encode($compose, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) . "\n");
 
         $log("Запускаю {$name} ({$image}, сеть: {$network})...");
+        if ($network === 'bridge') {
+            $log('Сеть bridge: есть интернет — composer/apt/curl работают; '
+                . 'учти, что контейнер видит и сервисы хоста, слушающие 0.0.0.0.');
+        }
         $up = $this->runCompose($id, ['up', '-d', '--pull', 'never'], 120);
         if ($up['code'] !== 0) {
             $this->stop($id);
@@ -433,9 +493,8 @@ final class SandboxManager
                 'locai.started'    => (string) time(),
             ],
         ];
-        if ($network === 'none') {
-            $service['network_mode'] = 'none';
-        }
+        // Режим сети всегда явный и только из NETWORK_MODES (проверено в checkNetworks и pick)
+        $service['network_mode'] = $network;
         return ['name' => $this->name($id), 'services' => ['sandbox' => $service]];
     }
 

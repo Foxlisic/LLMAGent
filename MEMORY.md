@@ -75,10 +75,10 @@ sandbox tests also need Docker.
 | `storage/sandboxes/<id>/docker-compose.yml` | state of running sandboxes (in `.gitignore`) |
 | `storage/test-results/<date>.json` | test reports (in `.gitignore`) |
 | `docker/php/Dockerfile` | sandbox image |
-| `test/` | offline PHP tests, no model/Docker: `php test/project_memory.php` (see §12, B2) |
+| `test/` | offline PHP tests, no model/Docker: `php test/project_memory.php`, `php test/sandbox_network.php` (see §12, B2) |
 
-PHP lines: ~3710 (largest: `SandboxManager` 522, `ToolRunner` 340, `Client` 283,
-`SandboxTools` 268, `ToolRegistry` 252, `TestRunner` 290, `BaseAgent` 248).
+PHP lines: ~4110 in `src` + `bin` + `test` (largest: `SandboxManager` 581, `ToolRunner` 386,
+`SandboxTools` 295, `TestRunner` 291, `Client` 283, `ToolRegistry` 252, `BaseAgent` 262).
 
 ## 4. Main flow (who calls whom)
 
@@ -127,6 +127,7 @@ Errors: `ToolFailure` → text into history for the model; `LlmException`/`Sandb
 | `ToolRunner` | truncation | at line boundary + note "Сузь запрос" (narrow the query) |
 | `SandboxManager` | `LABEL`, `PROJECT_MOUNT` | `locai.sandbox`, `/project` (ro) |
 | `SandboxManager` | id / container name | `^[a-f0-9]{6}$`, `locai-sb-<id>` |
+| `SandboxManager` | `NETWORK_MODES` | `none`, `bridge` only — `host`/`privileged`/`docker.sock` are unreachable from any setting |
 | `docker.json` | `max_containers` | 1 |
 | `docker.json` | memory / cpu / pids | 512m no swap / 1 / 128 |
 | `docker.json` | `exec_timeout` / `exec_timeout_max` | 30 / 120 s |
@@ -184,7 +185,15 @@ Tools with `handler` are visible to the model only if the handler is registered
   identical files are not rewritten.
 - If some files could not be copied (uid 1000 lacks read permission) — a warning goes to the
   log and to the model's answer (`copyWarnings`).
-- Strata note: Strata listens on `127.0.0.1`, unreachable from a container with network `none`.
+- Networks: `network_allowed` in `docker.json` may list only `none` and `bridge` (`SandboxManager::NETWORK_MODES`);
+  the profile default must be one of them, and `docker.json` is checked at startup (`checkNetworks`), not at
+  `sandbox start`. `network_mode` in the generated compose is always explicit. `bridge` gives the container
+  internet but also exposes host services bound to `0.0.0.0` (`127.0.0.1` inside the container is the container
+  itself). The `sandbox_start` description and its `network` parameter are built from `docker.json`
+  (`SandboxTools::startDescription()/networkDescription()` via `ToolRunner::describeHandler()`), so the model
+  cannot be promised a network that the profile forbids.
+- Strata note: Strata listens on `127.0.0.1`, unreachable from a container with network `none` (with `bridge`
+  it is reachable only if Strata listens on `0.0.0.0`, then use `LOCAI_BASE_URL=http://host.docker.internal:8081`).
 
 ## 9. Agent tests (`storage/tests.json`)
 
@@ -231,21 +240,26 @@ container cannot read it); only that own folder is deleted. Report —
 | Project memory (MEMORY.md) loading/limits | `src/Agent/ProjectMemory.php` (`load`, `appendTo`, `describe`) + `config.php` memory_* + `bin/chat.php` --no-memory |
 | Help text in chat | `src/Agent/ChatAgent.php::USAGE` |
 | CLI flags/output, statistics | `bin/chat.php` |
-| Docker rules, sandbox limits | `storage/docker.json` + `SandboxManager::compose()`, `pick()`, `exec()` |
+| Docker rules, sandbox limits | `storage/docker.json` + `SandboxManager::compose()`, `pick()`, `exec()`, `networkOptions()` |
+| What the model sees about a builtin tool (description/params) | `ToolRunner::describeHandler()` (see `SandboxTools::register()`) |
 | Transfer-to-project security | `src/Sandbox/ProjectExporter.php` (`checkTarget`, `write`, `normalize`) |
 | Running external processes | `src/Support/Process.php` |
 | Agent tests | `storage/tests.json` + `src/Testing/TestRunner.php::check()` |
 
 ## 12. Self-improvement queue (found while walking the project)
 
-Blockers / bugs:
-- **B1. Network `bridge` is described but forbidden.** `tool.json` `sandbox_start` description
-  promises `bridge`, while `docker.json → network_allowed: ["none"]`; `pick()` rejects it. Either
-  add `"bridge"` to `network_allowed`, or drop the mention from the description/README.
+Blockers / bugs: none open.
+- **B1 (fixed 2026-12-02).** Network `bridge` was promised by the `sandbox_start` description while
+  `docker.json → network_allowed: ["none"]` forbade it. Now the allowed networks come from `docker.json`
+  (checked at startup), the compose always sets `network_mode` explicitly, and the tool/parameter descriptions
+  are generated from the profile — `bridge` is supported by the code and is enabled by adding it to
+  `network_allowed` (the default profile still ships `none` only).
 
 Debt:
-- **B2. Offline code tests (started).** `test/project_memory.php` checks project memory without a model or
-  Docker (`php test/project_memory.php`). Still to add: path normalization and rejection of `..`/symlinks
+- **B2. Offline code tests (started).** `test/project_memory.php` (project memory) and
+  `test/sandbox_network.php` (network rules: `docker.json` validation, `network_mode` in the generated compose,
+  no `privileged`/`cap_add`/`devices`, honesty of the `sandbox_start` description, stability of `apiTools()`)
+  run without a model or Docker. Still to add: path normalization and rejection of `..`/symlinks
   (`ProjectExporter`), `ToolRegistry::validate()`, `ToolRunner::resolvePath()/truncate()`,
   `ModelRegistry::apply()` with env overrides, SSE parsing (`Client::consumeChunk`) on fixed chunks.
 - **B3. History is never compacted.** `BaseAgent` only stops offering tools; long sessions are not
@@ -270,13 +284,27 @@ Debt:
 1. `php -l` over all `*.php` (see §2) — always.
 2. `php bin/chat.php tools list` / `llm` / `sandbox list` — quick checks without network.
 3. `php bin/chat.php --no-sandbox --no-tools hi` — checks the [memory] line in the console and the system prompt build
-4. `php test/project_memory.php` — offline test of project memory (no model, no Docker)
+4. `php test/project_memory.php`, `php test/sandbox_network.php` — offline tests (no model, no Docker)
 5. `php bin/chat.php test chat_basic` — needs a live model; `test sandbox_fib` — model + Docker.
 6. Verify sandbox/export changes inside the sandbox itself (`sandbox_run`), then
    `sandbox_export` and `git diff`.
 7. After any edit — append a line to §14.
 
 ## 14. Change journal (append top-down: date — what was done — verification)
+
+- 2026-12-02 — B1 (sandbox networks): `SandboxManager` got `NETWORK_MODES` (`none`/`bridge` only), `checkNetworks()`
+  validating `docker.json` at startup (bad mode or `network` not in `network_allowed` fails immediately),
+  `networkOptions()`/`networkLabel()`, always explicit `network_mode` in the generated compose and a console warning
+  when starting with `bridge`. `ToolRunner` got `describeHandler()` and applies those clarifications in `apiTools()`
+  (`parameters.properties` stays an object — it is edited through an array cast). `SandboxTools` builds the
+  `sandbox_start` description and its `network` parameter from the profile, so the model sees only the networks
+  `docker.json` allows; `tool.json` keeps neutral base texts; `sandbox` CLI usage now prints the allowed networks;
+  README documents both modes and the host-`0.0.0.0` caveat. New offline test `test/sandbox_network.php` (28 checks).
+  Check: `php -l` clean over `src bin test`; `php test/sandbox_network.php` ALL OK; `php test/project_memory.php`
+  ALL OK; `tools list` and `sandbox` usage show the corrected texts; `storage/tool.json` touched in 2 description
+  lines only (no reformatting). Not verified: a real `bridge` container (no Docker in the sandbox where the edits
+  were prepared). `storage/docker.json` unchanged: `network_allowed` is still `["none"]` — add `"bridge"` there to
+  actually enable internet sandboxes.
 
 - 2026-12-02 — project memory: new `src/Agent/ProjectMemory.php` loads `MEMORY.md` from the project root,
   `BaseAgent::useMemory()` appends it to the system prompt (after the base prompt, before tool hints, so the

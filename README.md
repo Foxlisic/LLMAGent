@@ -172,6 +172,7 @@ php bin/chat.php --root=/path/to/project "..."    # память и инстру
 ```bash
 php bin/chat.php sandbox build [--php=8.3]          # собрать образ один раз (нужен интернет)
 php bin/chat.php sandbox start [--root=DIR]          # запустить; проект копируется в /tmp/workspace
+php bin/chat.php sandbox start --network=bridge      # с интернетом — если bridge разрешён в docker.json
 php bin/chat.php sandbox exec ID "php hello.php"     # любая команда внутри [--timeout=30]
 php bin/chat.php sandbox put ID path/a.php < a.php   # записать файл внутрь (до 1 МБ)
 php bin/chat.php sandbox export ID src [--dest=DIR]  # перенести из песочницы в проект (без удаления)
@@ -185,7 +186,12 @@ php bin/chat.php sandbox cleanup                     # удалить осиро
 Что задаёт `docker.json` (профиль `php`):
 - `php_versions` — разрешённые версии (первая — по умолчанию);
 - `memory` (512m, без swap), `cpus`, `pids`;
-- `network` — по умолчанию `none`; `network_allowed` — что можно выбрать (`"bridge"` — с интернетом);
+- `network` — сеть по умолчанию; `network_allowed` — какие сети можно выбрать. Возможны только два режима:
+  `none` (без интернета) и `bridge` (с интернетом, но видны и сервисы хоста, слушающие `0.0.0.0`; `127.0.0.1`
+  внутри контейнера — это сам контейнер). `host`, `privileged` и монтирование `docker.sock` недоступны всегда,
+  их нельзя включить ни одной настройкой. Несоответствие `network`/`network_allowed` в `docker.json` агент
+  заметит сразу при старте, а не при запуске песочницы (иначе описание `sandbox_start` обещало бы сеть,
+  которой нет);
 - `exec_timeout` — секунд на команду; `workspace` — куда копируется проект; `copy_exclude` — что не копировать;
 - `max_containers` — сколько песочниц одновременно (1).
 
@@ -200,7 +206,7 @@ php bin/chat.php sandbox cleanup                     # удалить осиро
 
 | Инструмент | Что делает |
 |---|---|
-| `sandbox_start(php?, network?)` | запускает песочницу с копией проекта; если уже запущена — возвращает её id |
+| `sandbox_start(php?, network?)` | запускает песочницу с копией проекта; если уже запущена — возвращает её id. Разрешённые сети модель видит из `docker.json` (в описании `network`), а не догадывается |
 | `sandbox_exec(command, id?, timeout?)` | `sh -c` в `/tmp/workspace`: код выхода, stderr (до 2000 симв.), stdout |
 | `sandbox_stop(id?)` | останавливает и удаляет песочницу |
 | `sandbox_put_file(path, content, id?)` | записывает файл (папки создаются), до `put_max_bytes` (1 МБ) |
@@ -232,6 +238,8 @@ php bin/chat.php sandbox cleanup                     # удалить осиро
 Прогон заданий из `storage/tests.json` на настоящей модели с автоматической проверкой результата.
 
 ```bash
+php test/project_memory.php                      # офлайн-тесты (без модели и Docker): память проекта
+php test/sandbox_network.php                     # ...и правила сетей песочницы
 php bin/chat.php test --list                     # список тестов
 php bin/chat.php test                            # все
 php bin/chat.php test sandbox_fib search_class   # выбранные

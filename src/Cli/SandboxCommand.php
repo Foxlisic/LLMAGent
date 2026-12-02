@@ -48,6 +48,9 @@ final class SandboxCommand
              "php bin/chat.php sandbox list                                  запущенные песочницы\n",
              "php bin/chat.php sandbox stop ID|all                           остановить и удалить\n",
              "php bin/chat.php sandbox cleanup                               удалить осиротевшие (агент упал)\n";
+        $net = $this->sandbox->networkOptions($this->flag('profile'));
+        echo '  сети:      ', $net['default'], ' по умолчанию; разрешено: ', implode(', ', $net['allowed']),
+             " (storage/docker.json → network_allowed)\n";
         return 1;
     }
 

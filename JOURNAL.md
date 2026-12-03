@@ -10,6 +10,8 @@
 
 ## 2026-12-03
 
+- **`Makefile` в корне** (быстрый доступ к частым командам): `make` / `make chat Q="..."` — диалог, `chat-nt`/`chat-nm` (без инструментов / без памяти), `once` (один вопрос), `models`, `llm`, `llm-use NAME`, `tools`, `tools-add`, `tool-edit|remove|enable|disable NAME`, `sandbox`, `sandbox-build|up|exec|export|stop|cleanup`, `test [NAMES=...]`, `test-list`, `test-chat`, `offline`, `lint`, `check`, `all`, `clean`, `help` (список целей из комментариев `##`). Переменные: `Q MODEL ROOT NAME ID SRC DEST CMD NAMES PHP NET`; переменные не конфликтуют с целями (`model`/`tool`/`test` — только `MODEL`/`TOOL`/`TEST`); все цели `.PHONY` — иначе цель `test` конфликтовала бы с каталогом `test/`. README: новый раздел «Makefile» после «Проверка»; в MEMORY.md — строка в карте файлов и подсказка в «Verify edits». Check: `make help`, `make -n` по всем целям, `make lint` и `make offline` (ALL OK), `make tools` (exit 0), `make models` честно падает без сервера модели, проверка обязательных NAME/ID/Q/SRC/DEST.
+
 - **Сжатие контекста (B3).** Новый `src/Agent/ContextCompactor.php`: перед каждым запросом результаты
   инструментов, на которые модель уже ответила, длиннее `compact_tool_chars` (config.php, 2000; 0 — выкл.)
   заменяются пометкой (инструмент, аргументы, размер, первая строка, как перечитать точечно); длинные

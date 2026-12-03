@@ -21,6 +21,7 @@ Deps: **PHP 8.1+** + **`curl`** only — no `composer.json`, custom autoloader; 
 | `bootstrap.php` | autoloader `LocAI\*` → `src/<Ns>/<Class>.php`; returns `config.php` array; checks PHP 8.1+/curl |
 | `config.php` | all defaults: timeouts, context, `tools_root`, `allowed_commands`, memory_*, paths to `storage/*.json` |
 | `bin/chat.php` | CLI: `--flags` + subcommands, stream/tool output, signals, stats |
+| `Makefile` | частые команды: `make` (чат), `once`, `llm`/`models`, `tools`, `sandbox-*`, `test`, `lint`/`offline`/`check`, `clean`, `help` |
 | `src/Llm/Client.php` | curl `/v1/models`, `/v1/chat/completions`; `chat()`/`stream()` (SSE), chunk parse, tool_calls stitching (`payload` defaults → B8) |
 | `src/Llm/Response.php` | `content`, `reasoning`, `finishReason`, `toolCalls`, `usage`, `seconds`; `toMessage()` |
 | `src/Llm/ModelRegistry.php` | `llm.json` + selected model + env → client config (`apply()`); new protocol → here + `Client` |
@@ -133,12 +134,11 @@ Errors: `ToolFailure` → text into history for the model; `LlmException`/`Sandb
   `0.0.0.0` (then `LOCAI_BASE_URL=http://host.docker.internal:8081`).
 
 ## 7. Verify edits
-
 ```bash
 for f in $(find src bin -name '*.php'); do php -l "$f" >/dev/null || echo "SYNTAX $f"; done   # always
 php -l bootstrap.php config.php bin/chat.php
-php test/project_memory.php && php test/sandbox_network.php      # offline: no model, no Docker
-php bin/chat.php tools list | llm | sandbox list                 # quick, no network
+make offline   # php test/{project_memory,sandbox_network,context_compaction}.php — no model, no Docker
+make tools | make llm | make sandbox          # quick, no network (or: php bin/chat.php tools list | llm | sandbox list)
 php bin/chat.php --no-sandbox --no-tools hi                      # [memory] line + system prompt build
 php bin/chat.php test chat_basic                                 # live model; sandbox_fib: model + Docker
 # sandbox/export changes: verify inside the sandbox (sandbox_run), then sandbox_export + git diff

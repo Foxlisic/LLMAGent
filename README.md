@@ -42,6 +42,26 @@ php bin/chat.php --no-memory "..."  # без памяти проекта (MEMORY
 php test/project_memory.php && php test/sandbox_network.php && php test/context_compaction.php   # офлайн
 ```
 
+## Makefile
+
+Быстрый доступ к частым командам (цели и их описания — в шапке `Makefile` и через `make help`;
+переменные: `Q=`, `MODEL=`, `ROOT=`, `NAME=`, `ID=`, `SRC=`, `DEST=`, `CMD=`, `NAMES=`, `PHP=`, `NET=`):
+
+| Цель | Что делает |
+|---|---|
+| `make` / `make chat` | диалог (`make chat Q="вопрос" MODEL=ollama ROOT=/путь`) |
+| `make once Q="..."` | один вопрос без диалога |
+| `make chat-nt` / `make chat-nm` | без инструментов / без памяти проекта |
+| `make models` | модели на сервере выбранной модели (`--models`) |
+| `make llm` / `make llm-use NAME=x` | список из `storage/llm.json` / выбрать модель по умолчанию |
+| `make tools` | редактирование инструментов: `tools list\|add\|edit NAME\|remove NAME\|enable NAME\|disable NAME` |
+| `make sandbox` / `sandbox-up` / `sandbox-build` | список песочниц / запустить / собрать образ |
+| `make sandbox-exec ID=x CMD="php -v"` | команда внутри песочницы |
+| `make sandbox-export ID=x SRC=... DEST=...` | перенести файл из песочницы в проект |
+| `make sandbox-stop ID=x` / `sandbox-cleanup` | остановить песочницу / убрать сирот и отчёты |
+| `make test [NAMES="a b"]` / `test-list` / `test-chat` | тесты агента на модели |
+| `make lint` / `offline` / `check` / `all` | `php -l` / офлайн-тесты / офлайн + `tools list` / всё, что не требует модель и Docker |
+| `make clean` | удалить `storage/sandboxes`, `storage/test-results` |
 ## Команды диалога
 
 В режиме диалога (`php bin/chat.php` без вопроса) строки, начинающиеся с `/`, модель не передаются:

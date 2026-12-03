@@ -47,6 +47,10 @@ $fakePandoc = <<<'FAKE'
 #!/usr/bin/env php
 <?php
 $args = array_slice($argv, 1);
+if ($args === ['--version']) {
+    echo "pandoc 9.99\n";
+    exit(0);
+}
 file_put_contents((string) getenv('PANDOC_LOG'), implode(' | ', $args) . "\n", FILE_APPEND);
 if (getenv('PANDOC_FAIL') === '1') {
     fwrite(STDERR, "fake pandoc: движок вернул ошибку\n");
@@ -109,7 +113,7 @@ $api = $api[0]['function'] ?? [];
 $apiDesc = (string) ($api['description'] ?? '');
 $check(str_contains($apiDesc, 'pdf') && str_contains($apiDesc, 'html'), 'описание обещает ровно pdf и html');
 foreach (['docx', 'epub', 'latex', 'doc', 'odt', 'rtf'] as $forbidden) {
-    $check(!str_contains($apiDesc, $forbidden), "формат {$forbidden} модели не обещан");
+    $check(!preg_match('/\\b' . $forbidden . '\\b/i', $apiDesc), "формат {$forbidden} модели не обещан");
 }
 $check(str_contains($apiDesc, 'явной просьбе'), 'описание требует явной просьбы пользователя');
 $check(str_contains($apiDesc, 'storage/pandoc.css'), 'описание сообщает файл стилей');
@@ -153,10 +157,8 @@ foreach (['docx', 'epub', 'latex', 'rtf', 'docx, pdf'] as $format) {
     $out = $call(['paths' => 'docs/guide.md', 'format' => $format]);
     $check(str_contains($out, 'Разрешённые форматы: pdf, html'), "формат «{$format}» отклонён");
 }
-$check(str_contains($call(['paths' => 'docs/guide.md', 'format' => 'PDF']), 'Ошибка')
-    || str_contains($call(['paths' => 'docs/guide.md', 'format' => 'PDF']), 'to=html5')
-    || str_contains($call(['paths' => 'docs/guide.md', 'format' => 'PDF']), 'to=pdf'),
-    'регистр формата не ломает проверку');
+$call(['paths' => 'docs/guide.md', 'format' => 'PDF']);
+$check($argvFor('--to=pdf'), 'регистр формата не ломает проверку');
 
 // --- расширение результата обязано соответствовать формату ---
 $out = $call(['paths' => 'docs/guide.md', 'format' => 'pdf', 'output' => 'docs/guide.html']);
@@ -213,7 +215,7 @@ $check(str_contains((string) file_get_contents($tmp . '/docs/report.pdf'), 'to=p
 
 // --- сбой pandoc: понятная ошибка, чужой файл цел, временных файлов нет ---
 putenv('PANDOC_FAIL=1');
-$out = $call(['paths' => 'docs/guide.md', 'format' => 'html', 'output' => 'docs/report.pdf', 'overwrite' => '1']);
+$out = $call(['paths' => 'docs/guide.md', 'format' => 'html', 'output' => 'docs/report.html', 'overwrite' => '1']);
 $check(str_contains($out, 'Ошибка') && str_contains($out, 'pandoc'), 'сбой pandoc → ошибка модели');
 $check(str_contains($out, 'движок'), 'в тексте ошибки есть подсказка про движок');
 $check($noTmp(), 'временный файл удалён после сбоя');
@@ -248,6 +250,7 @@ $check(str_contains($call(['paths' => 'docs/guide.md', 'format' => 'pdf']), 'Д�
     'pdf без движка отклоняется с объяснением');
 
 // --- pandoc пропал после регистрации (установили и удалили) ---
+@unlink($tmp . '/docs/guide.html');
 @rename($fake, $fake . '.moved');
 $out = $call(['paths' => 'docs/guide.md', 'format' => 'html']);
 $check(str_contains($out, 'pandoc не установлен на хосте'), 'исчезнувший pandoc — понятный текст модели');

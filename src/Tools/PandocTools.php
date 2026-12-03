@@ -205,7 +205,7 @@ final class PandocTools
             }
             $this->requireInside($real, $rel);
             if (!is_file($real)) {
-                throw new ToolFailure("{$rel} — не файл");
+                throw new ToolFailure("{$rel} — не файл (нужен .md или .markdown)");
             }
             if (!in_array(strtolower((string) pathinfo($real, PATHINFO_EXTENSION)), self::INPUT_EXT, true)) {
                 throw new ToolFailure('Конвертировать можно только .md или .markdown, а не ' . basename($real));

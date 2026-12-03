@@ -19,6 +19,9 @@
 | `src/Agent/ProjectMemory.php` | память проекта `MEMORY.md`: читается при старте и дописывается к системному промпту |
 | `src/Agent/ContextCompactor.php` | сжатие истории: увиденные большие результаты инструментов заменяются пометками |
 | `src/Tools/DocTools.php` | `doc_outline` / `doc_section` — чтение `.md` по разделам вместо целиком |
+| `src/Tools/PandocTools.php` | `pandoc_convert` — конвертация `.md` в PDF/HTML (pandoc на хосте) |
+| `src/Cli/PandocCommand.php` | `pandoc check` — что установлено: pandoc, PDF-движок, стили, форматы |
+| `storage/pandoc.css` | стили, которые инструмент подключает к pandoc (`--css`) |
 | `JOURNAL.md` | журнал изменений: дата — что сделано — как проверено; в память не входит, читается инструментами |
 | `src/Tools/ToolRegistry.php` | инструменты из `storage/tool.json`: проверка, сохранение, описание для API |
 | `src/Tools/ToolRunner.php` | выполнение вызова: пути только внутри корня, без shell, таймаут, лимиты вывода и размера файла |
@@ -40,6 +43,8 @@ php bin/chat.php --root=/path/to/project "Где объявлен класс Cli
 php bin/chat.php --no-tools "..."    # без инструментов
 php bin/chat.php --no-memory "..."  # без памяти проекта (MEMORY.md)
 php test/project_memory.php && php test/sandbox_network.php && php test/context_compaction.php   # офлайн
+php test/pandoc_tool.php                # офлайн-тест конвертации (на подставном pandoc, без сети)
+php bin/chat.php pandoc check           # что установлено на хосте: pandoc, PDF-движок, стили
 ```
 
 ## Makefile
@@ -122,8 +127,10 @@ php bin/chat.php tools disable NAME  # отключить: остаётся в t
 ```
 
 По умолчанию активны все: `search`, `read_file`, `head_file`, `tail_file`, `count_lines` (wc),
-`list_dir` (ls), `file_type` (file), `doc_outline`, `doc_section`, `note` и инструменты песочницы.
-Отключить ненужные — `tools disable NAME`.
+`list_dir` (ls), `file_type` (file), `doc_outline`, `doc_section`, `note`, `pandoc_convert` и инструменты
+песочницы. Отключить ненужные — `tools disable NAME`. `pandoc_convert` и инструменты песочницы привязаны
+к обработчикам (`handler`): они предлагаются модели только если обработчик подключён — `pandoc_convert`
+появляется лишь там, где на хосте есть `pandoc`.
 
 Команда инструмента — программа и аргументы; `{param}` заменяется значением от модели.
 Запуск без shell: `|`, `>`, `;` не работают и не опасны. Программа должна быть в `allowed_commands`
@@ -140,6 +147,45 @@ php bin/chat.php tools disable NAME  # отключить: остаётся в t
 - агент считает занятый контекст (оценка по символам, уточняется по `usage` от сервера): после
   `context_fill` (80%) окна или `max_tool_steps` раундов инструменты больше не предлагаются — модель отвечает
   по собранному.
+
+### Конвертация документов (pandoc)
+
+Инструмент `pandoc_convert` работает **на хосте**, а не в песочнице (в песочнице pandoc нет и поставить
+его нельзя), и появляется в списке инструментов только если `pandoc` установлен. Модель вызывает его
+**только по явной просьбе пользователя** сохранить файл или файлы в PDF/HTML; сама `.md` она не
+конвертирует и не предлагает это.
+
+```bash
+php bin/chat.php pandoc check   # версия pandoc, PDF-движок и его версия, файл стилей, доступные форматы
+```
+
+Правила зашиты в `src/Tools/PandocTools.php` и не расширяются параметрами модели:
+
+- форматы строго `pdf` и `html` — произвольный `--to` (docx, latex, epub) модели недоступен; если PDF-движка
+  нет, остаются только `html` и об этом честно сказано в описании инструмента;
+- вход — существующий `.md`/`.markdown` внутри корня инструментов; результат — строго `.pdf`/`.html` там же,
+  расширение обязано соответствовать формату, `.git` запрещён, симлинки и выходы за корень отклоняются;
+- чужой существующий файл не перезаписывается: только ранее созданный этим инструментом либо `overwrite=1`,
+  когда пользователь явно просит обновить именно этот файл;
+- запись через временный файл + `rename` (сбой pandoc не портит существующий файл, временный файл удаляется);
+- pandoc запускается без shell (argv) с таймаутом; своих аргументов, движка и css модель не передаёт —
+  стили берутся только из `storage/pandoc.css`.
+
+Настройки (`config.php`):
+
+```php
+'pandoc' => [
+    'bin'        => 'pandoc',                        // имя или абсолютный путь
+    'css'        => __DIR__ . '/storage/pandoc.css', // null/'' — оформление pandoc по умолчанию
+    'pdf_engine' => 'weasyprint',                    // '' — движок по умолчанию у самого pandoc
+    'timeout'    => 60,                              // секунд на один файл
+    'max_files'  => 10,                              // файлов за один вызов
+],
+```
+
+Если `weasyprint` не установлен: `pip install weasyprint` **или** `pdf_engine => ''` — после этого
+`pandoc check` и описание инструмента оставляют только `html`. Установка на хосте:
+`sudo apt install pandoc weasyprint`.
 
 ### Сжатие контекста
 

@@ -10,6 +10,12 @@
 
 ## 2026-12-03
 
+- **`make pack` (step15).** Архив проекта для работы с Claude через tgz: `../<папка>-<короткий коммит>.tgz`
+  (`OUT=папка`), без `.git`, `.idea`, `vendor`, `node_modules`, `.env`, `*.tgz`, `storage/sandboxes`,
+  `storage/test-results`; внутри `REVISION` — полный коммит, ветка, дата и `git status --porcelain`
+  (создаётся перед упаковкой и удаляется, на всякий случай в `.gitignore`). README §Makefile, `make help`.
+  Проверено: временный git-репозиторий с мусором (sandboxes, vendor, .env) — в архив не попал, REVISION на месте.
+
 - **pandoc в контейнере (шаг 2, step14).** Сборка падала: у pandoc нет ключа `--list-formats` → в
   `docker/php/Dockerfile` `--list-output-formats` и пробные конвертации md → html (`--embed-resources`) и
   md → pdf (weasyprint, проверка сигнатуры `%PDF`). `PandocTools`: `mode` (`docker` по умолчанию | `host`);

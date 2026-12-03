@@ -67,6 +67,7 @@ php bin/chat.php pandoc check           # что установлено на х�
 | `make test [NAMES="a b"]` / `test-list` / `test-chat` | тесты агента на модели |
 | `make lint` / `offline` / `check` / `all` | `php -l` / офлайн-тесты / офлайн + `tools list` / всё, что не требует модель и Docker |
 | `make clean` | удалить `storage/sandboxes`, `storage/test-results` |
+| `make pack [OUT=папка]` | архив проекта `../<папка>-<коммит>.tgz` для Claude: без `.git`, `.idea`, `vendor`, `.env`, runtime; внутри `REVISION` — коммит, ветка, незакоммиченные файлы |
 ## Команды диалога
 
 В режиме диалога (`php bin/chat.php` без вопроса) строки, начинающиеся с `/`, модель не передаются:

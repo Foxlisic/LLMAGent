@@ -14,6 +14,7 @@
 #   CMD="команда"            команда внутри песочницы (sandbox-exec)
 #   NAMES="a b"              имена тестов (test)
 #   PHP=8.3 NET=bridge       версия PHP и сеть песочницы (sandbox-build, sandbox-up)
+#   OUT=папка                куда положить архив (pack), по умолчанию — папка выше проекта
 
 SHELL     := /bin/sh
 CHAT      := php bin/chat.php
@@ -28,6 +29,7 @@ CMD       ?=
 NAMES     ?=
 PHP       ?=
 NET       ?=
+OUT       ?= ..
 
 # флаги диалога из переменных
 DIALOG_FLAGS :=$(strip \
@@ -140,7 +142,28 @@ check: lint offline ## lint + офлайн-тесты
 all: lint offline test ## lint + офлайн-тесты + тесты агента на модели
 
 # --- служебное ------------------------------------------------------------------
-.PHONY: clean help _targets
+.PHONY: clean help _targets pack
+# Архив для Claude: всё без .git и runtime, внутри REVISION (коммит, ветка, незакоммиченные файлы).
+# REVISION живёт только в архиве: создаётся перед упаковкой и сразу удаляется.
+pack: ## архив проекта для Claude: ../<папка>-<коммит>.tgz без .git (OUT=папка)
+	@name=$$(basename "$$PWD"); \
+	rev=$$(git rev-parse --short HEAD 2>/dev/null || echo nogit); \
+	{ echo "commit: $$(git rev-parse HEAD 2>/dev/null || echo unknown)"; \
+	  echo "branch: $$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"; \
+	  echo "date:   $$(date '+%Y-%m-%d %H:%M:%S %z')"; \
+	  echo "uncommitted (git status --porcelain):"; \
+	  git status --porcelain 2>/dev/null | grep -v ' REVISION$$' || true; } > REVISION; \
+	out="$(OUT)/$$name-$$rev.tgz"; \
+	tar czf "$$out" -C .. \
+	    --exclude=.git --exclude=.idea --exclude=vendor --exclude=node_modules \
+	    --exclude=.env --exclude='*.tgz' \
+	    --exclude="$$name/storage/sandboxes" --exclude="$$name/storage/test-results" \
+	    "$$name"; rc=$$?; rm -f REVISION; \
+	if [ $$rc -ne 0 ]; then echo "pack: ошибка tar ($$rc)"; exit $$rc; fi; \
+	echo "архив: $$out ($$(du -h "$$out" | cut -f1), коммит $$rev)"; \
+	if [ -n "$$(git status --porcelain 2>/dev/null)" ]; then echo "внимание: есть незакоммиченные изменения (список — в REVISION)"; fi
+
+
 clean: ## удалить временные песочницы и отчёты тестов (storage/sandboxes, storage/test-results)
 	rm -rf storage/sandboxes storage/test-results
 
@@ -150,8 +173,9 @@ _targets:
 help: _targets
 	@echo ''
 	@echo ' Переменные: Q="вопрос" MODEL=имя ROOT=/путь NAME=имя ID=песочница'
-	@echo '             CMD="команда" NAMES="тесты" PHP=8.3 NET=bridge SRC=путь DEST=путь'
+	@echo '             CMD="команда" NAMES="тесты" PHP=8.3 NET=bridge SRC=путь DEST=путь OUT=папка'
 	@echo ''
 	@echo ' Примеры: make | make once Q="Привет" | make llm-use NAME=ollama |'
 	@echo '          make tool-edit NAME=search | make sandbox-up |'
 	@echo '          make sandbox-exec ID=abc CMD="php -v" | make test NAMES="chat_basic" | make offline'
+	@echo '          make pack | make pack OUT=~/Downloads'

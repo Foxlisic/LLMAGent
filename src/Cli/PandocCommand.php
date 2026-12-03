@@ -7,10 +7,11 @@ namespace LocAI\Cli;
 use LocAI\Tools\PandocTools;
 
 /**
- * php bin/chat.php pandoc check   — готов ли инструмент к работе: pandoc на хосте, движок PDF, свои стили
+ * php bin/chat.php pandoc check   — готов ли инструмент к работе там, где pandoc реально вызывается
  *
- * Проверяется то же, что видит модель: наличие pandoc и pdf_engine в PATH, читаемость css-файла,
- * список разрешённых форматов. Без pandoc инструмент не предлагается модели вообще.
+ * Режим docker (по умолчанию): есть ли docker, собран ли образ песочницы, версии pandoc и PDF-движка
+ * внутри образа. Режим host: pandoc и движок в PATH хоста. Плюс стили и итоговые форматы — то же, что
+ * видит модель. Без pandoc (или образа) инструмент модели не предлагается.
  */
 final class PandocCommand
 {
@@ -26,7 +27,14 @@ final class PandocCommand
         }
 
         $c = $this->pandoc->check();
-        echo 'pandoc: ', $c['pandoc'] ?? 'НЕ НАЙДЕН (' . $c['bin'] . ')', PHP_EOL;
+        $docker = $c['mode'] === 'docker';
+        echo 'режим: ', $docker
+            ? "docker — одноразовый контейнер из образа {$c['image']} (проект только на чтение, без сети)"
+            : 'host — pandoc из PATH хоста', PHP_EOL;
+        if ($docker) {
+            echo 'docker: ', $c['docker'] ?? 'НЕ НАЙДЕН', PHP_EOL;
+        }
+        echo 'pandoc: ', $c['pandoc'] ?? ($docker ? 'НЕТ (образ не собран?)' : 'НЕ НАЙДЕН (' . $c['bin'] . ')'), PHP_EOL;
         echo 'движок PDF: ', $c['engine'] === '' ? '(по умолчанию у pandoc)' : $c['engine'],
              ' — ', $c['engine_version'] ?? 'НЕ НАЙДЕН', PHP_EOL;
         echo 'стили: ', $c['css'] ?? '(не заданы)',
@@ -35,18 +43,20 @@ final class PandocCommand
         echo 'лимиты: до ', $c['max_files'], ' файлов за вызов, ', $c['timeout'], ' с на конвертацию', PHP_EOL;
 
         if ($c['pandoc'] === null) {
-            echo PHP_EOL,
-                "Инструмент pandoc_convert модели не предлагается: pandoc должен быть установлен на ХОСТЕ ",
-                "(в песочнице его нет и поставить нельзя). Установка: sudo apt install pandoc weasyprint", PHP_EOL;
+            echo PHP_EOL, 'Инструмент pandoc_convert модели не предлагается. ', $docker
+                ? ($c['docker'] === null
+                    ? 'Нужен Docker (или pandoc.mode = host в config.php).'
+                    : "Собери образ: make sandbox-build (php bin/chat.php sandbox build).")
+                : 'Установка на хосте: sudo apt install pandoc weasyprint (или pandoc.mode = docker).', PHP_EOL;
             return 1;
         }
         if ($c['engine'] !== '' && $c['engine_version'] === null) {
             echo PHP_EOL,
-                "PDF сейчас недоступен: движок «{$c['engine']}» не найден. Поставь его ",
-                "(sudo apt install weasyprint) или оставь pdf_engine пустым — тогда pandoc возьмёт свой движок ",
-                "по умолчанию; либо конвертируй в html.", PHP_EOL;
+                "PDF сейчас недоступен: движок «{$c['engine']}» не найден", $docker ? ' в образе' : '', '. ',
+                $docker ? 'Пересобери образ (make sandbox-build) ' : 'Поставь его (sudo apt install weasyprint) ',
+                'или оставь pdf_engine пустым — тогда pandoc возьмёт свой движок по умолчанию; либо конвертируй в html.',
+                PHP_EOL;
         }
         return 0;
     }
 }
-

@@ -155,42 +155,51 @@ php bin/chat.php tools disable NAME  # отключить: остаётся в t
 
 ### Конвертация документов (pandoc)
 
-Инструмент `pandoc_convert` работает **на хосте**, а не в песочнице (в песочнице pandoc нет и поставить
-его нельзя), и появляется в списке инструментов только если `pandoc` установлен. Модель вызывает его
-**только по явной просьбе пользователя** сохранить файл или файлы в PDF/HTML; сама `.md` она не
-конвертирует и не предлагает это.
+Инструмент `pandoc_convert` запускает pandoc в **одноразовом контейнере** из образа песочницы
+(`docker/php/Dockerfile`: pandoc + weasyprint + шрифты) — на каждый файл `docker run --rm`. Песочницу модели
+поднимать не нужно, от `--no-sandbox` инструмент не зависит. Модель вызывает его **только по явной просьбе
+пользователя** сохранить файл или файлы в PDF/HTML; сама `.md` она не конвертирует и не предлагает это.
 
 ```bash
-php bin/chat.php pandoc check   # версия pandoc, PDF-движок и его версия, файл стилей, доступные форматы
+make sandbox-build              # один раз: образ с pandoc (нужен интернет)
+php bin/chat.php pandoc check   # режим, docker, версии pandoc и PDF-движка в образе, стили, форматы
 ```
+
+Изоляция контейнера: сеть `none`, корень ФС только на чтение (`/tmp` — tmpfs), `--cap-drop ALL`,
+`no-new-privileges`, не root (uid агента, а если агент от root — 1000), лимиты памяти/CPU/процессов из
+профиля `docker.json`. Проект смонтирован **только на чтение** в `/project`, `storage/pandoc.css` — отдельным
+файлом, результат пишется в пустую временную папку хоста (`/out`), и уже агент кладёт его в проект. Поэтому
+сырой HTML или картинки в `.md` (ссылки `file://`, вложения weasyprint) не дотянутся до файлов хоста и сети.
+Без собранного образа (или без Docker) инструмент модели не предлагается — `pandoc check` подскажет, что делать.
 
 Правила зашиты в `src/Tools/PandocTools.php` и не расширяются параметрами модели:
 
-- форматы строго `pdf` и `html` — произвольный `--to` (docx, latex, epub) модели недоступен; если PDF-движка
-  нет, остаются только `html` и об этом честно сказано в описании инструмента;
+- форматы строго `pdf` и `html` — произвольный `--to` (docx, latex, epub) модели недоступен;
 - вход — существующий `.md`/`.markdown` внутри корня инструментов; результат — строго `.pdf`/`.html` там же,
   расширение обязано соответствовать формату, `.git` запрещён, симлинки и выходы за корень отклоняются;
 - чужой существующий файл не перезаписывается: только ранее созданный этим инструментом либо `overwrite=1`,
   когда пользователь явно просит обновить именно этот файл;
-- запись через временный файл + `rename` (сбой pandoc не портит существующий файл, временный файл удаляется);
-- pandoc запускается без shell (argv) с таймаутом; своих аргументов, движка и css модель не передаёт —
-  стили берутся только из `storage/pandoc.css`.
+- результат → временный файл рядом с целью → `rename` (сбой pandoc не портит существующий файл);
+- HTML самодостаточный (`--embed-resources`): стили и картинки внутри файла; картинки ищутся от папки `.md`;
+- pandoc запускается без shell (argv) с таймаутом (внутри контейнера — `timeout`, зависший контейнер
+  удаляется по имени); своих аргументов, движка и css модель не передаёт.
 
 Настройки (`config.php`):
 
 ```php
 'pandoc' => [
-    'bin'        => 'pandoc',                        // имя или абсолютный путь
+    'mode'       => 'docker',                        // docker | host (pandoc из PATH хоста — без изоляции)
+    'bin'        => 'pandoc',                        // имя программы (в образе или на хосте)
     'css'        => __DIR__ . '/storage/pandoc.css', // null/'' — оформление pandoc по умолчанию
     'pdf_engine' => 'weasyprint',                    // '' — движок по умолчанию у самого pandoc
     'timeout'    => 60,                              // секунд на один файл
     'max_files'  => 10,                              // файлов за один вызов
+    // 'docker' => ['image' => ..., 'memory' => ...] — по умолчанию из профиля docker.json
 ],
 ```
 
-Если `weasyprint` не установлен: `pip install weasyprint` **или** `pdf_engine => ''` — после этого
-`pandoc check` и описание инструмента оставляют только `html`. Установка на хосте:
-`sudo apt install pandoc weasyprint`.
+`mode => 'host'` — для машины без Docker (`sudo apt install pandoc weasyprint`); изоляции тогда нет, поэтому
+используй его, только если `.md` в проекте свои.
 
 ### Сжатие контекста
 
@@ -306,7 +315,7 @@ php bin/chat.php sandbox stop ID|all
 php bin/chat.php sandbox cleanup                     # удалить осиротевшие (их агент упал)
 ```
 
-Образ `docker/php/Dockerfile`: PHP CLI, composer, sqlite3 (+ pdo_sqlite), intl, zip, bcmath, gd (freetype, jpeg, webp), ast, xml (dom, simplexml, xmlreader, xmlwriter), git, unzip. Расширения ставятся из исходников PHP (`docker-php-ext-install`, `pecl install ast`): PHP в образе собран сам, поэтому apt-пакеты `php-gd`/`php-xml`/`php-ast` не используются — они тянули бы чужой PHP с другим `extension_dir`.
+Образ `docker/php/Dockerfile`: PHP CLI, composer, sqlite3 (+ pdo_sqlite), intl, zip, bcmath, gd (freetype, jpeg, webp), ast, xml (dom, simplexml, xmlreader, xmlwriter), git, unzip, pandoc + weasyprint + шрифты (для `pandoc_convert`; сборка падает, если пробная конвертация в html/pdf не прошла). Расширения ставятся из исходников PHP (`docker-php-ext-install`, `pecl install ast`): PHP в образе собран сам, поэтому apt-пакеты `php-gd`/`php-xml`/`php-ast` не используются — они тянули бы чужой PHP с другим `extension_dir`.
 
 Что задаёт `docker.json` (профиль `php`):
 - `php_versions` — разрешённые версии (первая — по умолчанию);

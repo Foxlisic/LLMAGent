@@ -1,6 +1,7 @@
 <?php
 /**
  * Офлайн-тест конвертации документов (без модели и Docker): php test/pandoc_tool.php
+ * Режим pandoc.mode = host; режим docker — test/pandoc_docker.php.
  *
  * Настоящий pandoc не нужен: вместо него подставные исполняемые файлы bin/pandoc и
  * bin/weasyprint, которые пишут свой argv в лог и создают файл результата. Это даёт
@@ -92,7 +93,7 @@ $check($registry->validate(['name' => 'bad_tool', 'description' => 'x', 'handler
     'неизвестный обработчик реестр отвергает');
 
 // --- без pandoc на хосте инструмент не предлагается модели ---
-$quiet = new PandocTools($tmp, ['bin' => $tmp . '/bin/no-such-pandoc', 'css' => $css, 'timeout' => 5]);
+$quiet = new PandocTools($tmp, ['mode' => 'host', 'bin' => $tmp . '/bin/no-such-pandoc', 'css' => $css, 'timeout' => 5]);
 $check(!$quiet->available(), 'available() = false, когда pandoc не найден');
 $quiet->register($runner);
 $check(!in_array('pandoc_convert', $runner->names(), true),
@@ -100,6 +101,7 @@ $check(!in_array('pandoc_convert', $runner->names(), true),
 
 // --- регистрием рабочий инструмент ---
 $pandoc = new PandocTools($tmp, [
+    'mode'       => 'host',
     'bin'        => $fake,
     'css'        => $css,
     'pdf_engine' => $tmp . '/bin/weasyprint',
@@ -184,7 +186,8 @@ $check(str_contains($html, 'to=html5'), 'pandoc вызван с --to=html5');
 $check(str_contains($html, 'CSS-MARKER'), 'кастомные стили из storage/pandoc.css дошли до pandoc');
 $check(str_contains($html, 'Гайд'), 'содержимое исходного .md попало в результат');
 $check($argvFor('--standalone'), 'html собирается как самостоятельный файл (--standalone)');
-$check($argvFor('--css=../storage/pandoc.css'), 'для html путь к css — относительный к папке результата');
+$check($argvFor('--embed-resources'), 'html самодостаточный: стили и картинки внутри (--embed-resources)');
+$check($argvFor('--resource-path=' . $tmp . '/docs'), 'картинки ищутся от папки исходника (--resource-path)');
 $check($noTmp(), 'временных файлов после успешной конвертации не осталось');
 
 // --- pdf: движок передаётся, расширение .pdf ---
@@ -225,7 +228,7 @@ putenv('PANDOC_FAIL=0');
 
 // --- css берётся только из конфига ---
 $check($pandoc->check()['css_ok'], 'css из config.php найден');
-$noCss = new PandocTools($tmp, ['bin' => $fake, 'css' => $tmp . '/nope.css']);
+$noCss = new PandocTools($tmp, ['mode' => 'host', 'bin' => $fake, 'css' => $tmp . '/nope.css']);
 $check(!$noCss->check()['css_ok'], 'отсутствующий css не считается заданным');
 $check(str_contains($noCss->description(), 'не найден'), 'описание честно сообщает об отсутствии стилей');
 @unlink($tmp . '/guide2.html');
@@ -241,7 +244,7 @@ $check($report['css_ok'] && $report['engine'] === $tmp . '/bin/weasyprint', 'che
 $check($pandoc->engineReady() && str_contains((string) $report['engine_version'], 'weasyprint'),
     'check(): версия движка прочитана');
 
-$noEngine = new PandocTools($tmp, ['bin' => $fake, 'css' => $css, 'pdf_engine' => 'no-such-engine']);
+$noEngine = new PandocTools($tmp, ['mode' => 'host', 'bin' => $fake, 'css' => $css, 'pdf_engine' => 'no-such-engine']);
 $check(!$noEngine->engineReady(), 'engineReady() = false, когда движок не найден');
 $check($noEngine->check()['formats'] === ['html'], 'без движка check() оставляет только html');
 $check(str_contains($noEngine->description(), 'только html'), 'описание честно ограничивает форматы без движка');

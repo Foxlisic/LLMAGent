@@ -4,7 +4,7 @@
     "default_profile": "php",
     "profiles": {
         "php": {
-            "description": "PHP CLI + composer + sqlite (pdo_sqlite, sqlite3)",
+            "description": "PHP CLI + composer + sqlite (pdo_sqlite, sqlite3) + pandoc/weasyprint",
             "dockerfile": "docker/php",
             "image": "locai/php-sandbox:{php}",
             "php_versions": ["8.3", "8.2"],

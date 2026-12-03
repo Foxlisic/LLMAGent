@@ -33,8 +33,8 @@ Deps: **PHP 8.1+** + **`curl`** only — no `composer.json`, custom autoloader; 
 | `src/Agent/ChatFolder.php` | folding old turns into the summary message (`absorb()`, `message()`, `SUMMARIZE_PROMPT`, `MARKER`, limits); index lines `#id …` + notes + LLM summary |
 | `src/Agent/ContextCompactor.php` | history compaction: seen tool results > `compact_tool_chars` → stub; long args of executed calls → stub; `note` args kept |
 | `src/Tools/DocTools.php` | `doc.outline` / `doc.section` handlers: read `.md` by sections (headings in code fences ignored) |
-| `src/Tools/PandocTools.php` | `pandoc.convert` handler (**host-side**, not sandbox): `.md` → pdf/html; `FORMATS` whitelist, `resolveInputs()`/`planOutputs()`/`checkOutput()`, atomic tmp+rename, `check()`, `available()`, `description()` |
-| `src/Cli/PandocCommand.php` | `pandoc check` — host diagnostics (pandoc version, PDF engine, css, formats) |
+| `src/Tools/PandocTools.php` | `pandoc.convert` handler: `.md` → pdf/html in a one-shot `docker run --rm` of the sandbox image (`mode` docker; `host` = PATH, no isolation); `dockerRun()` (flags), `exec()`, `convertOne()` (/out temp dir → tmp+rename), `sandboxOptions()`, `FORMATS` whitelist, `check()`, `available()` |
+| `src/Cli/PandocCommand.php` | `pandoc check` — mode, docker, image, pandoc/engine versions inside the image (or host), css, formats |
 | `storage/pandoc.css` | styles the tool passes to pandoc via `--css` (only from `config.php`, never from the model) |
 | `src/Tools/ToolRegistry.php` | `tool.json`: `validate()`, `save()`, `remove()`, `setEnabled()`, `apiTools()`, `HANDLERS` |
 | `src/Tools/ToolRunner.php` | run one call: params, `resolvePath()`, exec without shell, timeout, `truncate()`, `addHandler()`, `describeHandler()`, `names()` |
@@ -50,7 +50,7 @@ Deps: **PHP 8.1+** + **`curl`** only — no `composer.json`, custom autoloader; 
 | `storage/sandboxes/<id>/`, `storage/test-results/` | runtime state (`.gitignore`) |
 | `JOURNAL.md` | журнал изменений (не в системном промпте; читается инструментами по необходимости) |
 | `docker/php/Dockerfile` | sandbox image (PHP CLI, composer, sqlite3, intl, zip, bcmath, gd, ast, xml, git) |
-| `test/*.php` | offline tests, no model/Docker: `project_memory.php`, `sandbox_network.php`, `context_compaction.php`, `pandoc_tool.php` (fake `bin/pandoc` + fake `weasyprint`, argv logged) (B2) |
+| `test/*.php` | offline tests, no model/Docker: `project_memory.php`, `sandbox_network.php`, `context_compaction.php`, `pandoc_tool.php` (mode host: fake `bin/pandoc` + fake `weasyprint`), `pandoc_docker.php` (mode docker: fake `docker`, checks run flags/mounts) (B2) |
 
 5387 PHP lines in `src`+`bin`+`test` (biggest: `SandboxManager` 581, `PandocTools` 452, `ToolRunner` 386,
 `BaseAgent` 311, `SandboxTools` 295, `TestRunner` 294, `Client` 283, `ToolRegistry` 253).
@@ -61,8 +61,8 @@ Deps: **PHP 8.1+** + **`curl`** only — no `composer.json`, custom autoloader; 
 bin/chat.php → bootstrap (config) → subcommands (sandbox|tools|llm|test|pandoc) or REPL:
   ModelRegistry::apply(config, --model) → new Llm\Client → ProjectMemory::load(root, memory_file, memory_max_bytes)
   ChatAgent: setContext() → setCompaction(compact_tool_chars) → useMemory() → useTools(ToolRunner, max_tool_steps)
-  DocTools(root)->register(ToolRunner); PandocTools(root, config['pandoc'])->register(ToolRunner) — only when
-  pandoc exists on the host; BaseAgent registers `agent.note` itself in useTools()/setCompaction()
+  DocTools(root)->register(ToolRunner); PandocTools(root, pandocOptions(config))->register(ToolRunner) — only when
+  the sandbox image is built (mode docker) / pandoc is in PATH (mode host); independent of --no-sandbox; BaseAgent registers `agent.note` itself in useTools()/setCompaction()
   ToolRegistry(tool.json) → ToolRunner(root, timeout); ToolRunner::addHandler('sandbox.*') ← SandboxTools
   agent->ask(): loop { ContextCompactor::compact(history, ids); used > chat_fold_at → fold() (old turns → ChatFolder summary);
                       messages() = system(+memory block +TOOLS_HINT +hints()) + [summary] + history
@@ -94,10 +94,10 @@ Errors: `ToolFailure` → text into history for the model; `LlmException`/`Sandb
 - `docker.json` (profile `php`): `max_containers` 1 · 512m no swap / 1 cpu / 128 pids · `exec_timeout` 30,
   `exec_timeout_max` 120 · `put_max_bytes` 1 MiB · `export_max_files` 300, `export_max_bytes` 10 MiB ·
   `network_allowed` is still `["none"]` — add `"bridge"` to actually allow internet sandboxes.
-- `PandocTools` (`config.php` → `pandoc`): `bin` `pandoc` · `css` `storage/pandoc.css` · `pdf_engine` `weasyprint`
+- `PandocTools` (`config.php` → `pandoc`): `mode` `docker` (image/memory/cpus/pids from the default `docker.json` profile; run: `--network none --read-only --tmpfs /tmp --cap-drop ALL no-new-privileges`, uid of the agent or 1000, project ro at `/project`, css ro at `/style/pandoc.css`, temp out dir at `/out`, inner `timeout`, outer +30 s then `docker rm -f`) · `bin` `pandoc` · `css` `storage/pandoc.css` · `pdf_engine` `weasyprint`
   (`''` = pandoc's own default engine) · `timeout` 60 s per file · `max_files` 10 · `max_input_bytes` 1 MiB ·
   `max_output_bytes` 16 MiB; `FORMATS` = `pdf`|`html` **only** (`--to` = `pdf`/`html5`) · `INPUT_EXT` md/markdown ·
-  `OUTPUT_EXT` pdf/html · `FORBIDDEN_DIRS` `.git`. No `pandoc` on host → tool is not offered to the model.
+  `OUTPUT_EXT` pdf/html · `FORBIDDEN_DIRS` `.git`. No image/docker (or no host pandoc) → tool is not offered to the model.
 - Models (`llm.json`, fields in README §Модели): env `LOCAI_BASE_URL`/`LOCAI_MODEL`/`LOCAI_API_KEY` > model
   > `config.php`; missing `api_key_env` variable → `LlmException` naming it. Defined: `strata`
   (127.0.0.1:8081, `qwen3.8-flash-next-iq3_xxs`, selected), `ollama` (127.0.0.1:11434, qwen3:8b), `openai`

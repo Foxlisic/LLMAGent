@@ -126,7 +126,7 @@ test-chat: ## один тест: make test-chat NAME=chat_basic
 	$(CHAT) test $(NAME)
 
 offline: ## офлайн-тесты кода (без модели и Docker)
-	php test/project_memory.php && php test/sandbox_network.php && php test/context_compaction.php && php test/chat_folding.php && php test/pandoc_tool.php
+	php test/project_memory.php && php test/sandbox_network.php && php test/context_compaction.php && php test/chat_folding.php && php test/pandoc_tool.php && php test/pandoc_docker.php
 
 lint: ## проверка синтаксиса PHP (php -l по src, bin, test, конфигам)
 	@fail=0; \

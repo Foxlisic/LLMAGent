@@ -4,10 +4,21 @@ declare(strict_types=1);
 
 namespace LocAI\Tools;
 
+use LocAI\Sandbox\SandboxManager;
 use LocAI\Support\Process;
 
 /**
- * Конвертация .md в PDF/HTML через pandoc на хосте (в песочнице pandoc нет и быть не должно).
+ * Конвертация .md в PDF/HTML через pandoc.
+ *
+ * Где работает pandoc (config.php → pandoc.mode):
+ *  - docker (по умолчанию) — одноразовый контейнер из образа песочницы на каждый файл:
+ *    `docker run --rm`, проект смонтирован только на чтение (/project), сеть выключена,
+ *    корень ФС только на чтение, без capabilities, не root, с лимитами памяти/CPU/процессов.
+ *    Результат пишется в отдельную временную папку хоста (/out) и затем кладётся в проект
+ *    этим классом. Сырой HTML/картинки в .md (file://, вложения weasyprint) видят только
+ *    копию проекта и файлы образа, а не хост.
+ *  - host — pandoc из PATH хоста (машина без Docker, офлайн-тест). Менее изолирован: используй,
+ *    только если .md в проекте свои.
  *
  * Инструмент — единственная точка, где модель может создать файл в проекте напрямую
  * (кроме sandbox_export), поэтому правила строгие:
@@ -22,7 +33,7 @@ use LocAI\Support\Process;
  */
 final class PandocTools
 {
-    private const HINT = 'Конвертация документов (pandoc_convert) работает на хосте, не в песочнице: вызывай её ТОЛЬКО '
+    private const HINT = 'Конвертация документов (pandoc_convert) работает сама, песочницу для неё поднимать не нужно: вызывай её ТОЛЬКО '
         . 'когда пользователь явно просит сохранить файл или файлы в PDF или HTML. .md сам по себе не конвертируй '
         . 'и не предлагай это. Доступны только форматы pdf и html (docx, latex, epub — нельзя). Результат — новый '
         . 'файл в проекте рядом с исходным .md (или в output); существующие файлы проекта не перезаписываются, '
@@ -45,8 +56,19 @@ final class PandocTools
     private int $maxInputBytes;
     private int $maxOutputBytes;
     private int $timeout;
+    /** docker | host */
+    private string $mode;
+    /** @var array{bin: string, image: string, memory: string, cpus: string, pids: int} */
+    private array $docker;
+    /** null — ещё не проверяли; кеш, чтобы не спрашивать docker на каждом вызове */
+    private ?bool $imageReady = null;
     /** @var array<string, true> результаты этого сеанса — их можно обновлять */
     private array $written = [];
+
+    /** Пути внутри контейнера */
+    private const C_PROJECT = '/project';
+    private const C_OUT = '/out';
+    private const C_CSS = '/style/pandoc.css';
 
     /** @param array<string, mixed> $opts секция pandoc из config.php */
     public function __construct(string $root, array $opts = [])
@@ -63,38 +85,95 @@ final class PandocTools
         $this->maxInputBytes = max(1024, (int) ($opts['max_input_bytes'] ?? 1_048_576));
         $this->maxOutputBytes = max(10_240, (int) ($opts['max_output_bytes'] ?? 16_777_216));
         $this->timeout = max(1, (int) ($opts['timeout'] ?? 20));
+        $this->mode = ($opts['mode'] ?? 'docker') === 'host' ? 'host' : 'docker';
+        $d = (array) ($opts['docker'] ?? []);
+        $this->docker = [
+            'bin'    => trim((string) ($d['bin'] ?? 'docker')) ?: 'docker',
+            'image'  => trim((string) ($d['image'] ?? '')),
+            'memory' => trim((string) ($d['memory'] ?? '512m')) ?: '512m',
+            'cpus'   => (string) ($d['cpus'] ?? '1'),
+            'pids'   => max(16, (int) ($d['pids'] ?? 128)),
+        ];
+        if ($this->mode === 'docker' && $this->docker['image'] === '') {
+            throw new \RuntimeException('pandoc.mode = docker: не задан образ (pandoc.docker.image)');
+        }
     }
 
-    /** Есть ли pandoc на хосте: без него инструмент не предлагается модели */
+    /**
+     * Образ и лимиты из профиля песочницы по умолчанию (docker.json): pandoc работает в том же образе,
+     * что и песочница модели (docker/php/Dockerfile), первой версии PHP профиля.
+     * @return array{bin: string, image: string, memory: string, cpus: string, pids: int}
+     */
+    public static function sandboxOptions(SandboxManager $sandbox): array
+    {
+        $profile = $sandbox->profile(null);
+        $php = (string) (($profile['php_versions'] ?? ['8.3'])[0] ?? '8.3');
+        return [
+            'bin'    => 'docker',
+            'image'  => $sandbox->image($profile, $php),
+            'memory' => (string) ($profile['memory'] ?? '512m'),
+            'cpus'   => (string) ($profile['cpus'] ?? 1),
+            'pids'   => (int) ($profile['pids'] ?? 128),
+        ];
+    }
+
+    public function mode(): string
+    {
+        return $this->mode;
+    }
+
+    public function image(): string
+    {
+        return $this->docker['image'];
+    }
+
+    /** Можно ли конвертировать: docker + собранный образ, либо pandoc на хосте. Без этого инструмента у модели нет */
     public function available(): bool
     {
-        return self::binaryExists($this->bin);
+        if ($this->mode === 'host') {
+            return self::binaryExists($this->bin);
+        }
+        return $this->imageReady();
     }
 
-    /** Движок PDF нужен только для pdf; пустой — движок по умолчанию у самого pandoc */
+    /** Движок PDF: в образе он проверен при сборке (Dockerfile); на хосте ищется в PATH. Пустой — движок pandoc */
     public function engineReady(): bool
     {
+        if ($this->mode === 'docker') {
+            return true;
+        }
         return $this->engine === '' || self::binaryExists($this->engine);
     }
 
     /**
-     * Диагностика хостового окружения (php bin/chat.php pandoc check): что установлено,
-     * какие форматы получаются сейчас и где стили.
-     * @return array{bin: string, pandoc: ?string, engine: string, engine_version: ?string,
-     *               css: ?string, css_ok: bool, formats: string[], timeout: int, max_files: int}
+     * Диагностика (php bin/chat.php pandoc check): где работает pandoc, версии, форматы, стили.
+     * @return array{mode: string, image: string, docker: ?string, bin: string, pandoc: ?string, engine: string,
+     *               engine_version: ?string, css: ?string, css_ok: bool, formats: string[], timeout: int, max_files: int}
      */
     public function check(): array
     {
-        $pandoc = self::binaryExists($this->bin) ? self::binaryVersion($this->bin) : null;
-        $engineVersion = $this->engine !== '' && self::binaryExists($this->engine)
-            ? self::binaryVersion($this->engine)
-            : null;
+        $docker = null;
+        if ($this->mode === 'docker') {
+            $docker = self::binaryExists($this->docker['bin']) ? self::binaryVersion($this->docker['bin']) : null;
+            $this->imageReady = null;
+            $ready = $docker !== null && $this->imageReady();
+            $pandoc = $ready ? $this->containerVersion($this->bin) : null;
+            $engineVersion = $ready && $this->engine !== '' ? $this->containerVersion($this->engine) : null;
+        } else {
+            $pandoc = self::binaryExists($this->bin) ? self::binaryVersion($this->bin) : null;
+            $engineVersion = $this->engine !== '' && self::binaryExists($this->engine)
+                ? self::binaryVersion($this->engine)
+                : null;
+        }
         $cssOk = $this->css !== null && is_file($this->css) && is_readable($this->css);
         $formats = $pandoc === null ? [] : array_keys(self::FORMATS);
         if ($pandoc !== null && $engineVersion === null && $this->engine !== '') {
             $formats = array_values(array_filter($formats, static fn (string $f): bool => $f !== 'pdf'));
         }
         return [
+            'mode'           => $this->mode,
+            'image'          => $this->docker['image'],
+            'docker'         => $docker,
             'bin'            => $this->bin,
             'pandoc'         => $pandoc,
             'engine'         => $this->engine,
@@ -110,7 +189,7 @@ final class PandocTools
     public function register(ToolRunner $runner): void
     {
         if (!$this->available()) {
-            return; // на хосте нет pandoc — инструмент модели не нужен
+            return; // нет образа с pandoc (или pandoc на хосте) — инструмент модели не нужен
         }
         $runner->addHandler('pandoc.convert', fn (array $v) => $this->convert($v), self::HINT);
         $runner->describeHandler('pandoc.convert', $this->description(), [
@@ -130,14 +209,16 @@ final class PandocTools
         $cssNote = $this->css !== null && is_file($this->css)
             ? ' Оформление — из ' . $this->relative($this->css) . '.'
             : ' Свои стили не заданы (файл ' . ($this->css ?? 'pandoc.css') . ' не найден) — оформление по умолчанию.';
-        return 'Конвертация .md в ' . $formats . ' через pandoc на хосте (в песочнице pandoc нет). '
+        return 'Конвертация .md в ' . $formats . ' через pandoc '
+            . ($this->mode === 'docker' ? '(в изолированном контейнере, песочница не нужна). ' : '(на хосте). ')
             . 'Вызывай только по явной просьбе пользователя сохранить файл(ы) в ' . implode(' или ', array_keys(self::FORMATS)) . '. '
             . ($this->engine === ''
                 ? 'Форматы: ' . $formats . '. '
-                : (self::binaryExists($this->engine)
+                : ($this->engineReady()
                     ? "Форматы: {$formats} (PDF движок: {$this->engine}). "
                     : "Сейчас доступен только html: PDF-движок {$this->engine} на хосте не найден "
                         . '(php bin/chat.php pandoc check). '))
+            . 'HTML получается самодостаточным (стили и картинки внутри файла). '
             . 'Результат — новый файл в проекте; чужие существующие файлы не перезаписываются.' . $cssNote;
     }
 
@@ -163,10 +244,16 @@ final class PandocTools
         $inputs = $this->resolveInputs((string) ($v['paths'] ?? ''));
         $pairs = $this->planOutputs($inputs, $format, $ext, $v['output'] ?? null, !empty($v['overwrite']));
 
-        if (!self::binaryExists($this->bin)) {
+        if ($this->mode === 'host' && !self::binaryExists($this->bin)) {
             throw new ToolFailure(
-                'pandoc не установлен на хосте — конвертация недоступна (в песочнице его нет и поставить нельзя). '
-                . 'Установка на хосте: sudo apt install pandoc weasyprint'
+                'pandoc не установлен на хосте — конвертация недоступна. '
+                . 'Установка на хосте: sudo apt install pandoc weasyprint (или pandoc.mode = docker в config.php)'
+            );
+        }
+        if ($this->mode === 'docker' && !$this->imageReady()) {
+            throw new ToolFailure(
+                "Образ {$this->docker['image']} с pandoc не собран или Docker недоступен — конвертация недоступна. "
+                . 'Скажи пользователю: make sandbox-build (php bin/chat.php sandbox build), проверка: php bin/chat.php pandoc check'
             );
         }
 
@@ -184,7 +271,8 @@ final class PandocTools
         }
 
         $styles = $this->css !== null && is_file($this->css) ? $this->relative($this->css) : 'стили pandoc по умолчанию';
-        return "Готово (pandoc на хосте, формат {$format}):\n- " . implode("\n- ", $done)
+        $where = $this->mode === 'docker' ? 'в контейнере' : 'на хосте';
+        return "Готово (pandoc {$where}, формат {$format}):\n- " . implode("\n- ", $done)
             . "\nОформление: {$styles}. Скажи пользователю путь к результату.";
     }
 
@@ -284,81 +372,197 @@ final class PandocTools
         return $rel;
     }
 
-    /** Один вызов pandoc: во временный файл, затем rename */
+    /**
+     * Один вызов pandoc: результат — во временную папку вне проекта, затем копия во временный файл
+     * рядом с целью и rename (сбой не портит существующий файл, в проекте не остаётся мусора).
+     */
     private function convertOne(string $input, string $output, string $format, string $ext): string
     {
         $dir = dirname($this->root . '/' . $output);
         if (!is_dir($dir) && !mkdir($dir, 0777, true) && !is_dir($dir)) {
-            throw new ToolFailure("Не удалось создать папку для результата: " . dirname($output));
+            throw new ToolFailure('Не удалось создать папку для результата: ' . dirname($output));
         }
 
-        $tmp = $output . '.locai-' . bin2hex(random_bytes(4)) . '.' . $ext . '.tmp';
-        $argv = [
-            $this->bin,
-            '--from=markdown',
-            '--to=' . self::FORMATS[$format],
-            '--output=' . $this->root . '/' . $tmp,
-        ];
-        if ($format === 'html') {
-            $argv[] = '--standalone';
-            $cssArg = $this->cssArg($this->relative(dirname($output)));
-        } else {
-            if ($this->engine !== '') {
+        $outDir = self::tempDir();
+        try {
+            $name = 'result.' . $ext;
+            $inputDir = dirname($input) === '.' ? '' : dirname($input);
+            $argv = [
+                $this->bin,
+                '--from=markdown',
+                '--to=' . self::FORMATS[$format],
+                '--output=' . $this->outPath($outDir, $name),
+                // картинки и ссылки в .md считаются от папки исходника
+                '--resource-path=' . $this->projectPath($inputDir),
+            ];
+            if ($format === 'html') {
+                // самодостаточный html: стили и картинки внутри, без ссылок на пути хоста или контейнера
+                $argv[] = '--standalone';
+                $argv[] = '--embed-resources';
+            } elseif ($this->engine !== '') {
                 $argv[] = '--pdf-engine=' . $this->engine;
             }
-            $cssArg = $this->cssArg();
-        }
-        if ($cssArg !== null) {
-            $argv[] = '--css=' . $cssArg;
-        }
-        $argv[] = $this->root . '/' . $input;
+            if ($this->css !== null && is_file($this->css) && is_readable($this->css)) {
+                $argv[] = '--css=' . ($this->mode === 'docker' ? self::C_CSS : $this->css);
+            }
+            $argv[] = $this->projectPath($input);
 
-        $res = Process::run($argv, $dir, $this->timeout, 200_000);
-        $tmpFull = $this->root . '/' . $tmp;
+            $res = $this->exec($argv, $inputDir, $outDir);
+            $result = $outDir . '/' . $name;
 
-        if ($res['timedOut']) {
-            @unlink($tmpFull);
-            throw new ToolFailure("pandoc не успел за {$this->timeout} с: {$input}");
-        }
-        if ($res['code'] !== 0 || !is_file($tmpFull)) {
-            @unlink($tmpFull);
-            $err = trim($res['err']) !== '' ? $res['err'] : 'pandoc не создал файл';
-            throw new ToolFailure("pandoc (код {$res['code']}): " . mb_scrub($err, 'UTF-8')
-                . "\nПроверь, что установлен движок PDF (config.php → pandoc.pdf_engine, по умолчанию weasyprint)");
-        }
+            if ($res['timedOut'] || $res['code'] === 124) {
+                throw new ToolFailure("pandoc не успел за {$this->timeout} с: {$input}");
+            }
+            if ($res['code'] !== 0 || !is_file($result)) {
+                $err = trim($res['err']) !== '' ? $res['err'] : 'pandoc не создал файл';
+                throw new ToolFailure("pandoc (код {$res['code']}): " . mb_scrub(self::tail($err), 'UTF-8')
+                    . ($this->mode === 'docker'
+                        ? "\nПроверка образа: php bin/chat.php pandoc check"
+                        : "\nПроверь, что установлен движок PDF (config.php → pandoc.pdf_engine, по умолчанию weasyprint)"));
+            }
 
-        $size = (int) filesize($tmpFull);
-        if ($size > $this->maxOutputBytes) {
-            @unlink($tmpFull);
-            throw new ToolFailure("результат {$size} байт — больше лимита {$this->maxOutputBytes}");
-        }
-        if (!rename($tmpFull, $this->root . '/' . $output)) {
-            @unlink($tmpFull);
-            throw new ToolFailure("Не удалось сохранить {$output}");
+            $size = (int) filesize($result);
+            if ($size > $this->maxOutputBytes) {
+                throw new ToolFailure("результат {$size} байт — больше лимита {$this->maxOutputBytes}");
+            }
+            $tmp = $this->root . '/' . $output . '.locai-' . bin2hex(random_bytes(4)) . '.' . $ext . '.tmp';
+            if (!@copy($result, $tmp) || !rename($tmp, $this->root . '/' . $output)) {
+                @unlink($tmp);
+                throw new ToolFailure("Не удалось сохранить {$output}");
+            }
+        } finally {
+            self::removeDir($outDir);
         }
         $this->written[$output] = true;
 
         return "{$output} — " . self::size($size) . " (из {$input})";
     }
 
-    /**
-     * Путь к своим стилям для pandoc: для PDF — абсолютный (pandoc вызывает движок из временной папки),
-     * для HTML — относительный к папке результата, чтобы ссылка в <link href> работала локально.
-     */
-    private function cssArg(?string $baseDir = null): ?string
+    /** Запуск pandoc там, где он живёт: на хосте или в одноразовом контейнере */
+    private function exec(array $argv, string $inputDir, string $outDir): array
     {
-        if ($this->css === null || !is_file($this->css) || !is_readable($this->css)) {
+        if ($this->mode === 'host') {
+            return Process::run($argv, $this->root . ($inputDir === '' ? '' : '/' . $inputDir), $this->timeout, 200_000);
+        }
+
+        $name = 'locai-pandoc-' . bin2hex(random_bytes(4));
+        $res = Process::run(
+            $this->dockerRun($name, $inputDir, $outDir, ['timeout', '-k', '5', (string) $this->timeout, ...$argv]),
+            null,
+            $this->timeout + 30, // запас на старт контейнера; внутри свой timeout
+            200_000,
+        );
+        if ($res['timedOut']) {
+            // клиент docker убит, а контейнер мог остаться — добиваем по имени
+            Process::run([$this->docker['bin'], 'rm', '-f', $name], null, 15, 4096);
+        }
+        return $res;
+    }
+
+    /**
+     * argv для `docker run`: только то, что нужно pandoc, и ничего больше.
+     * @param string[] $command
+     * @return string[]
+     */
+    private function dockerRun(string $name, string $inputDir, ?string $outDir, array $command): array
+    {
+        $uid = function_exists('posix_getuid') ? posix_getuid() : 1000;
+        $gid = function_exists('posix_getgid') ? posix_getgid() : 1000;
+        if ($uid === 0) {
+            $uid = $gid = 1000; // не запускаем pandoc от root, даже если агент запущен от root
+        }
+        $argv = [
+            $this->docker['bin'], 'run', '--rm', '--name', $name,
+            '--network', 'none',
+            '--read-only', '--tmpfs', '/tmp:rw,size=64m,mode=1777',
+            '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
+            '--memory', $this->docker['memory'], '--memory-swap', $this->docker['memory'],
+            '--cpus', $this->docker['cpus'], '--pids-limit', (string) $this->docker['pids'],
+            '--user', "{$uid}:{$gid}", '--env', 'HOME=/tmp',
+            '--mount', self::bind($this->root, self::C_PROJECT, true),
+        ];
+        if ($outDir !== null) {
+            $argv[] = '--mount';
+            $argv[] = self::bind($outDir, self::C_OUT, false);
+        }
+        if ($this->css !== null && is_file($this->css) && is_readable($this->css)) {
+            $argv[] = '--mount';
+            $argv[] = self::bind((string) realpath($this->css), self::C_CSS, true);
+        }
+        $argv[] = '--workdir';
+        $argv[] = $this->projectPath($inputDir);
+        $argv[] = $this->docker['image'];
+        return [...$argv, ...$command];
+    }
+
+    /** Есть ли docker и собранный образ (кешируется на сеанс) */
+    private function imageReady(): bool
+    {
+        if ($this->imageReady === null) {
+            $this->imageReady = self::binaryExists($this->docker['bin'])
+                && Process::run([$this->docker['bin'], 'image', 'inspect', $this->docker['image']], null, 30, 65536)['code'] === 0;
+        }
+        return $this->imageReady;
+    }
+
+    /** Версия программы внутри образа ('' — не читается, null — нет программы) */
+    private function containerVersion(string $bin): ?string
+    {
+        try {
+            $res = Process::run($this->dockerRun('locai-pandoc-check-' . bin2hex(random_bytes(3)), '', null, [$bin, '--version']), null, 60, 4096);
+        } catch (\Throwable) {
             return null;
         }
-        if ($baseDir === null) {
-            return $this->css;
+        if ($res['code'] !== 0) {
+            return null;
         }
-        $css = realpath($this->css);
-        $base = realpath($this->root . '/' . $baseDir);
-        if ($css === false || $base === false) {
-            return $this->css;
+        $line = trim(explode("\n", $res['out'])[0] ?? '');
+        return mb_scrub($line, 'UTF-8');
+    }
+
+    /** Путь проекта так, как его видит pandoc */
+    private function projectPath(string $rel): string
+    {
+        $base = $this->mode === 'docker' ? self::C_PROJECT : $this->root;
+        return $rel === '' ? $base : $base . '/' . $rel;
+    }
+
+    private function outPath(string $outDir, string $name): string
+    {
+        return ($this->mode === 'docker' ? self::C_OUT : $outDir) . '/' . $name;
+    }
+
+    /** --mount вместо -v: двоеточие в пути не ломает разбор; запятую в пути docker не поддерживает */
+    private static function bind(string $src, string $dst, bool $readonly): string
+    {
+        if (str_contains($src, ',') || str_contains($src, '"')) {
+            throw new ToolFailure("Путь с запятой или кавычкой нельзя смонтировать в контейнер: {$src}");
         }
-        return self::relPath($base, $css);
+        return "type=bind,source={$src},target={$dst}" . ($readonly ? ',readonly' : '');
+    }
+
+    private static function tempDir(): string
+    {
+        $dir = sys_get_temp_dir() . '/locai-pandoc-' . bin2hex(random_bytes(6));
+        if (!mkdir($dir, 0700)) {
+            throw new ToolFailure('Не удалось создать временную папку для результата');
+        }
+        @chmod($dir, 0777); // в контейнер пишет другой uid, если агент запущен от root
+        return $dir;
+    }
+
+    private static function removeDir(string $dir): void
+    {
+        foreach (glob($dir . '/{,.}[!.]*', GLOB_BRACE) ?: [] as $f) {
+            is_dir($f) ? self::removeDir($f) : @unlink($f);
+        }
+        @rmdir($dir);
+    }
+
+    private static function tail(string $text, int $max = 2000): string
+    {
+        $text = trim($text);
+        return strlen($text) > $max ? '…' . substr($text, -$max) : $text;
     }
 
     /** Путь относительно корня проекта */
@@ -402,18 +606,6 @@ final class PandocTools
             $parts[] = $part;
         }
         return $parts === [] ? null : implode('/', $parts);
-    }
-
-    /** От $from до $to (оба — абсолютные пути внутри проекта) */
-    private static function relPath(string $from, string $to): string
-    {
-        $a = explode('/', trim($from, '/'));
-        $b = explode('/', trim($to, '/'));
-        while ($a !== [] && $b !== [] && $a[0] === $b[0]) {
-            array_shift($a);
-            array_shift($b);
-        }
-        return str_repeat('../', count($a)) . implode('/', $b);
     }
 
     private static function size(int $bytes): string

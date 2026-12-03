@@ -312,7 +312,7 @@
         },
         {
             "name": "pandoc_convert",
-            "description": "Конвертировать .md-файлы проекта в PDF или HTML (pandoc на хосте). Вызывать только по явной просьбе пользователя.",
+            "description": "Конвертировать .md-файлы проекта в PDF или HTML (pandoc в изолированном контейнере). Вызывать только по явной просьбе пользователя.",
             "disabled": 0,
             "handler": "pandoc.convert",
             "params": {

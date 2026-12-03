@@ -53,9 +53,13 @@ return [
     // Тесты: php bin/chat.php test
     'tests_file'       => __DIR__ . '/storage/tests.json',
     'test_results_dir' => __DIR__ . '/storage/test-results',
-    // Конвертация документов (pandoc на хосте): php bin/chat.php pandoc check
+    // Конвертация документов (pandoc_convert): php bin/chat.php pandoc check
+    // mode: docker — одноразовый контейнер из образа песочницы (docker.json, профиль по умолчанию;
+    //       проект только на чтение, без сети), собрать: make sandbox-build;
+    //       host — pandoc из PATH хоста (менее изолировано, для машин без Docker).
     // css — файл стилей для PDF/HTML; pdf_engine — движок PDF ('' — движок по умолчанию у pandoc)
     'pandoc' => [
+        'mode'       => 'docker',
         'bin'        => 'pandoc',
         'css'        => __DIR__ . '/storage/pandoc.css',
         'pdf_engine' => 'weasyprint',

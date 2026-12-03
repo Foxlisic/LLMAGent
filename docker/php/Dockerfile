@@ -1,4 +1,5 @@
-# Песочница для PHP: CLI + composer + sqlite.
+# Песочница для PHP: CLI + composer + sqlite + pandoc (конвертация .md в PDF/HTML; этот же образ
+# запускает pandoc_convert одноразовым контейнером — PandocTools, pandoc.mode = docker).
 # Собирается один раз: php bin/chat.php sandbox build [--php=8.3]
 
 ARG PHP_VERSION=8.3
@@ -13,9 +14,18 @@ FROM php:${PHP_VERSION}-cli
 #   libpng/libjpeg/libfreetype/libwebp/zlib1g-dev -> gd (нужен хотя бы один формат)
 #   libxml2-dev                -> xml/dom/simplexml/xmlreader/xmlwriter, если их нет в базе
 #   pkg-config                 -> configure для gd
+#
+# pandoc/weasyprint — конвертация документов внутри контейнера (с тем же белым списком
+# форматов и своего css, что и на хосте): pandoc 3.x и weasyprint берутся из Debian
+# (trixie: pandoc 3.1.11, weasyprint 62.3; bookworm: 2.17 и 57.2). weasyprint — python-пакет,
+# он тянет python3; fonts-* (URW, Liberation) — чтобы weasyprint было чем рисовать текст
+# (без шрифтов PDF выходит пустым). Это осознанное утяжеление образа. Если PDF-движок
+# не нужен, убери weasyprint и fonts-* и укажи в config.php pandoc.pdf_engine = ''
+# (тогда pandoc сам выберет движок; для PDF ему понадобится texlive-xetex/texlive-latex).
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       git unzip sqlite3 \
+      pandoc weasyprint fonts-urw-base35 fonts-liberation \
       libicu-dev libzip-dev \
       libpng-dev libjpeg-dev libfreetype-dev libwebp-dev zlib1g-dev libxml2-dev pkg-config \
  && docker-php-ext-install -j"$(nproc)" intl zip bcmath \
@@ -33,6 +43,19 @@ RUN apt-get update \
  && php -m | grep -qi '^ast$' \
  && php -m | grep -qi '^xml$' \
  && php -m | grep -qi '^dom$'
+
+# Проверка, что инструменты конвертации на месте и работают (падает на сборке, а не в диалоге).
+# --list-output-formats есть в pandoc 2.x и 3.x (--list-formats такого ключа нет);
+# --embed-resources (самодостаточный html) — с pandoc 2.19, проверяем пробной конвертацией.
+RUN pandoc --version >/dev/null \
+ && pandoc --list-output-formats | grep -qx html5 \
+ && weasyprint --version >/dev/null \
+ && printf '# ok\n' | pandoc --from=markdown --to=html5 --standalone --embed-resources \
+      --metadata title=ok -o /tmp/ok.html \
+ && printf '# ok\n' | pandoc --from=markdown --to=pdf --pdf-engine=weasyprint \
+      --metadata title=ok -o /tmp/ok.pdf \
+ && head -c 4 /tmp/ok.pdf | grep -q '%PDF' \
+ && rm -f /tmp/ok.html /tmp/ok.pdf
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 

@@ -10,6 +10,29 @@
 
 ## 2026-12-03
 
+- **pandoc в контейнере (шаг 2, step14).** Сборка падала: у pandoc нет ключа `--list-formats` → в
+  `docker/php/Dockerfile` `--list-output-formats` и пробные конвертации md → html (`--embed-resources`) и
+  md → pdf (weasyprint, проверка сигнатуры `%PDF`). `PandocTools`: `mode` (`docker` по умолчанию | `host`);
+  в docker — одноразовый `docker run --rm` образа песочницы на файл: `--network none`, `--read-only` + tmpfs `/tmp`,
+  `--cap-drop ALL`, `no-new-privileges`, не root, лимиты профиля, проект ro в `/project`, css ro в
+  `/style/pandoc.css`, результат во временную папку хоста `/out` → tmp рядом с целью → rename; внутри `timeout`,
+  снаружи +30 с и `docker rm -f` по имени. Выбран вместо служебной песочницы (NEXT.md §1 A/B/C): не нужны
+  `max_containers: 2`, экспортёр и остановка при выходе; закрывает чтение файлов хоста через `file://`/вложения
+  weasyprint. HTML теперь самодостаточный (`--embed-resources`, стили и картинки внутри), картинки ищутся от
+  папки `.md` (`--resource-path`). `pandoc check` показывает режим, docker, версии в образе. `bin/chat.php`:
+  `pandocOptions()` берёт образ/лимиты из `docker.json`. Описания (`tool.json`, `docker.json`, HINT) больше не
+  обещают хост. Проверено: новый `test/pandoc_docker.php` (35 ok, подставной docker), `test/pandoc_tool.php`
+  (режим host), `make offline` (6 тестов), режим host с настоящим pandoc 3.1 (html: картинка и css встроены).
+  Реальную сборку образа и docker-режим проверяет пользователь.
+- **NEXT.md.** Новый файл в корне: план следующей итерации — перенос `pandoc.convert` с хоста внутрь контейнера (шаг 1, Dockerfile, уже сделан): варианты архитектуры (отдельный `SandboxManager` vs реестр песочниц `SandboxTools`, чем читать бинарный PDF, как не обрезать файл, что делать с `max_containers: 1` и `--no-sandbox`), список файлов/констант к правке (config.php, docker.json, PandocTools, SandboxTools, bin/chat.php, storage/tool.json, test/pandoc_tool.php, MEMORY.md, README.md), инварианты 3/4/9 и инвариант 1 (описание инструмента статично), порядок шагов и проверки. Проверено: diff/перечитывание фактов по коду (номера строк указаны как ориентир).
+- **pandoc внутрь песочницы (шаг 1: Dockerfile).** `docker/php/Dockerfile`: в тот же `apt-get` добавлены
+  `pandoc weasyprint fonts-urw-base35 fonts-liberation` (из Debian: trixie — pandoc 3.1.11 / weasyprint 62.3,
+  bookworm — 2.17 / 57.2), отдельный `RUN`-самопроверка `pandoc --version` + `pandoc --list-formats | grep -qx html5`
+  + `weasyprint --version` (падает на сборке, а не в диалоге) и комментарий о том, как убрать PDF-движок
+  (`pandoc.pdf_engine = ''`). Код пока не менялся: `PandocTools`/`pandoc check` всё ещё работают по хосту —
+  перенос вызова в контейнер следующий шаг. Проверено: `diff` со старым файлом, версии пакетов по packages.debian.org
+  (реальной сборки образа в песочнице не делал — нет root/apt в контейнере).
+
 - **Сворачивание диалога (step13).** Новые `src/Agent/ChatArchive.php` (архив сессии: у каждого сообщения
   постоянный номер `#N`, оригинал хранится после сжатия/сворачивания, поиск подстрокой) и
   `src/Agent/ChatFolder.php` (партия старых ходов → сводка: итог от модели + заметки `note` дословно +

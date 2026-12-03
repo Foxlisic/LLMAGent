@@ -67,7 +67,7 @@ try {
 
     if (($args[0] ?? '') === 'pandoc') {
         $root = is_string($flags['root'] ?? null) ? $flags['root'] : $config['tools_root'];
-        $pandoc = new PandocTools($root, (array) ($config['pandoc'] ?? []));
+        $pandoc = new PandocTools($root, pandocOptions($config));
         exit((new PandocCommand($pandoc))->run(array_slice($args, 1)));
     }
 
@@ -129,8 +129,9 @@ try {
         $runner = new ToolRunner($registry, $root, $config['tool_timeout']);
         (new DocTools($runner->root()))->register($runner);
 
-        // Конвертация документов работает на хосте: без pandoc инструмент не предлагается
-        (new PandocTools($runner->root(), (array) ($config['pandoc'] ?? [])))->register($runner);
+        // Конвертация документов: одноразовый контейнер (или pandoc хоста); без образа инструмент не предлагается.
+        // От --no-sandbox не зависит: это не песочница модели.
+        (new PandocTools($runner->root(), pandocOptions($config)))->register($runner);
 
         if (!isset($flags['no-sandbox']) && is_file($config['docker_file'])) {
             $sandbox = new SandboxTools(
@@ -228,6 +229,20 @@ try {
 } catch (LlmException | RuntimeException | InvalidArgumentException $e) {
     fwrite(STDERR, 'Ошибка: ' . $e->getMessage() . PHP_EOL);
     exit(1);
+}
+
+/**
+ * Секция pandoc из config.php + образ и лимиты песочницы (docker.json) для режима docker.
+ * @return array<string, mixed>
+ */
+function pandocOptions(array $config): array
+{
+    $opts = (array) ($config['pandoc'] ?? []);
+    if (($opts['mode'] ?? 'docker') !== 'host' && !isset($opts['docker']['image'])) {
+        $sandbox = new SandboxManager($config['docker_file'], dirname(__DIR__), $config['sandbox_dir']);
+        $opts['docker'] = PandocTools::sandboxOptions($sandbox) + (array) ($opts['docker'] ?? []);
+    }
+    return $opts;
 }
 
 /** Ctrl+C / SIGTERM → обычный выход, чтобы сработали shutdown-функции (остановка песочниц) */

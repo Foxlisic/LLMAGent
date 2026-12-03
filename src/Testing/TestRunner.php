@@ -7,6 +7,7 @@ namespace LocAI\Testing;
 use LocAI\Agent\ChatAgent;
 use LocAI\Llm\Client;
 use LocAI\Sandbox\SandboxManager;
+use LocAI\Tools\DocTools;
 use LocAI\Tools\SandboxTools;
 use LocAI\Tools\ToolRegistry;
 use LocAI\Tools\ToolRunner;
@@ -127,6 +128,7 @@ final class TestRunner
     private function makeAgent(array $test, string $root, array &$tools): ChatAgent
     {
         $runner = new ToolRunner($this->registry, $root, $this->config['tool_timeout']);
+        (new DocTools($runner->root()))->register($runner);
         if (is_file($this->config['docker_file'])) {
             $this->sandbox = new SandboxTools(
                 new SandboxManager($this->config['docker_file'], $this->baseDir, $this->config['sandbox_dir']),
@@ -144,6 +146,7 @@ final class TestRunner
 
         return $agent
             ->setContext($this->config['context_tokens'], $this->config['context_fill'])
+            ->setCompaction((int) ($this->config['compact_tool_chars'] ?? 2000))
             ->useTools($runner, (int) ($test['max_tool_steps'] ?? $this->config['max_tool_steps']))
             ->onTool(function (string $name, string $args, string $result) use (&$tools): void {
                 $tools[] = ['name' => $name, 'args' => $args, 'result' => mb_substr($result, 0, 500)];

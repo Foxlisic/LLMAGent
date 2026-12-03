@@ -23,7 +23,8 @@ final class ToolRegistry
 {
     public const TYPES = ['string', 'integer', 'path'];
     /** Встроенные обработчики: регистрируются в ToolRunner::addHandler() */
-    public const HANDLERS = ['sandbox.start', 'sandbox.exec', 'sandbox.stop', 'sandbox.put_file', 'sandbox.run', 'sandbox.export'];
+    public const HANDLERS = ['sandbox.start', 'sandbox.exec', 'sandbox.stop', 'sandbox.put_file', 'sandbox.run', 'sandbox.export',
+        'agent.note', 'doc.outline', 'doc.section'];
     public const DEFAULT_MAX_OUTPUT = 8000;
 
     /** @var array<string, array> name => инструмент */

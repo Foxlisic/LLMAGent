@@ -65,10 +65,13 @@ final class ModelRegistry
         $this->get($name);
         $config = $this->readConfig();
         $config['model'] = $name;
-        file_put_contents(
-            $this->configFile,
-            json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n",
-        );
+        // Атомарно (как tool.json): прерванная запись не оставит битый config.json
+        $tmp = $this->configFile . '.tmp';
+        file_put_contents($tmp, json_encode($config, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) . "\n");
+        if (!rename($tmp, $this->configFile)) {
+            @unlink($tmp);
+            throw new LlmException("Не удалось записать {$this->configFile}");
+        }
     }
 
     public function get(string $name): array

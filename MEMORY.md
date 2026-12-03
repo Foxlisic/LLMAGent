@@ -28,6 +28,8 @@ Deps: **PHP 8.1+** + **`curl`** only — no `composer.json`, custom autoloader; 
 | `src/Agent/BaseAgent.php` | system prompt + history + tool loop + context/limit accounting: `TOOLS_HINT`, `LIMIT_NOTES`, `ask()`, `calibrate()` |
 | `src/Agent/ChatAgent.php` | sample agent; `USAGE`/`usage()`/`usageHint()` = CLI help text |
 | `src/Agent/ProjectMemory.php` | `MEMORY.md` → system-prompt block: `load`, `appendTo`, `describe`, truncation |
+| `src/Agent/ContextCompactor.php` | history compaction: seen tool results > `compact_tool_chars` → stub; long args of executed calls → stub; `note` args kept |
+| `src/Tools/DocTools.php` | `doc.outline` / `doc.section` handlers: read `.md` by sections (headings in code fences ignored) |
 | `src/Tools/ToolRegistry.php` | `tool.json`: `validate()`, `save()`, `remove()`, `setEnabled()`, `apiTools()`, `HANDLERS` |
 | `src/Tools/ToolRunner.php` | run one call: params, `resolvePath()`, exec without shell, timeout, `truncate()`, `addHandler()`, `describeHandler()`, `names()` |
 | `src/Tools/SandboxTools.php` | `sandbox.*` handlers + `HINT` + `shutdown()`; `startDescription()`/`networkDescription()` |
@@ -42,7 +44,7 @@ Deps: **PHP 8.1+** + **`curl`** only — no `composer.json`, custom autoloader; 
 | `storage/sandboxes/<id>/`, `storage/test-results/` | runtime state (`.gitignore`) |
 | `JOURNAL.md` | журнал изменений (не в системном промпте; читается инструментами по необходимости) |
 | `docker/php/Dockerfile` | sandbox image (PHP CLI, composer, sqlite3, intl, zip, bcmath, gd, ast, xml, git) |
-| `test/*.php` | offline tests, no model/Docker: `project_memory.php`, `sandbox_network.php` (B2) |
+| `test/*.php` | offline tests, no model/Docker: `project_memory.php`, `sandbox_network.php`, `context_compaction.php` (B2) |
 
 4107 PHP lines in `src`+`bin`+`test` (biggest: `SandboxManager` 581, `ToolRunner` 386, `SandboxTools` 295,
 `TestRunner` 291, `Client` 283, `BaseAgent` 262, `ToolRegistry` 252).
@@ -52,9 +54,10 @@ Deps: **PHP 8.1+** + **`curl`** only — no `composer.json`, custom autoloader; 
 ```
 bin/chat.php → bootstrap (config) → subcommands (sandbox|tools|llm|test) or REPL:
   ModelRegistry::apply(config, --model) → new Llm\Client → ProjectMemory::load(root, memory_file, memory_max_bytes)
-  ChatAgent: setContext() → useMemory() → useTools(ToolRunner, max_tool_steps)
+  ChatAgent: setContext() → setCompaction(compact_tool_chars) → useMemory() → useTools(ToolRunner, max_tool_steps)
+  DocTools(root)->register(ToolRunner); BaseAgent registers `agent.note` itself in useTools()/setCompaction()
   ToolRegistry(tool.json) → ToolRunner(root, timeout); ToolRunner::addHandler('sandbox.*') ← SandboxTools
-  agent->ask(): loop { messages() = system(+memory block +TOOLS_HINT +hints()) + history
+  agent->ask(): loop { ContextCompactor::compact(history); messages() = system(+memory block +TOOLS_HINT +hints()) + history
                       → stream()/chat() → tool_calls ? ToolRunner::run() → history : answer }
   SandboxTools::shutdown() via register_shutdown_function + pcntl signals
 ```
@@ -65,7 +68,8 @@ Errors: `ToolFailure` → text into history for the model; `LlmException`/`Sandb
 ## 4. Constants and limits (change deliberately)
 
 - `config.php`: `connect_timeout` 5 / `timeout` 600 s · `context_tokens` 128000, `context_fill` 0.8 (`llm.json` wins)
-  · `tool_timeout` 20 s · `max_tool_steps` 32 rounds/question (`BaseAgent` default 8) · `allowed_commands`
+  · `tool_timeout` 20 s · `max_tool_steps` 64 rounds/question (`BaseAgent` default 8)
+  · `compact_tool_chars` 2000 (`BaseAgent` default 2000, 0 = off; `ContextCompactor::ARG_MAX_CHARS` 300) · `allowed_commands`
   `rg cat head tail wc ls file` (read-only) · `memory_file` `MEMORY.md`, `memory_max_bytes` 32768 (0 = off)
   · `tools_root` = `LOCAI_TOOLS_ROOT`|`getcwd()`, `--root` overrides.
 - `BaseAgent`: `TOOL_RESERVE_TOKENS` 2000 · `charsPerToken` 3.0, calibrated 1.5…6.0 by `usage.prompt_tokens`
@@ -84,7 +88,7 @@ Errors: `ToolFailure` → text into history for the model; `LlmException`/`Sandb
   (127.0.0.1:8081, `qwen3.8-flash-next-iq3_xxs`, selected), `ollama` (127.0.0.1:11434, qwen3:8b), `openai`
   (`OPENAI_API_KEY`).
 - Tools active by default: `search`, `read_file`, `head_file`, `tail_file`, `count_lines`, `list_dir`,
-  `file_type`, `sandbox_start|exec|stop|put_file|run|export`. `handler` tools are visible only if registered
+  `file_type`, `doc_outline`, `doc_section`, `note`, `sandbox_start|exec|stop|put_file|run|export`. `handler` tools are visible only if registered
   (`ToolRunner::names()`); edit their description/enable state via `tools`, never the command.
 
 ## 5. Invariants (do not break when editing)
@@ -102,6 +106,8 @@ Errors: `ToolFailure` → text into history for the model; `LlmException`/`Sandb
 8. Session sandboxes are stopped on any exit (`register_shutdown_function` + signals).
 9. Any path from the model is normalized; `..`, `\`, NUL, absolute → rejected.
 10. State in `.gitignore`: `storage/sandboxes/`, `storage/test-results/`.
+11. Compaction never touches the system prompt, the last assistant message and what follows it, or `note`
+    arguments; it is idempotent (stub prefix `[Убрано из контекста`) — safe to run before every request.
 
 ## 6. Sandbox facts (not obvious from the code)
 
@@ -149,14 +155,15 @@ profile (see §6).
 
 - **B2. Offline code tests (started).** Done: `test/project_memory.php`, `test/sandbox_network.php` (docker.json
   validation, `network_mode` in compose, no `privileged`/`cap_add`/`devices`, honesty of the `sandbox_start`
-  description, stability of `apiTools()`). To add: `ProjectExporter` path/symlink rejection,
+  description, stability of `apiTools()`; uses its own profile, not the working `docker.json`),
+  `test/context_compaction.php` (compactor rules, `DocTools`, `note`). To add: `ProjectExporter` path/symlink rejection,
   `ToolRegistry::validate()`, `ToolRunner::resolvePath()/truncate()`, `ModelRegistry::apply()` with env
   overrides, `Client::consumeChunk()` on fixed chunks.
-- **B3. History is never compacted** — `BaseAgent` only stops offering tools. Options: sliding window, folding
-  old steps, dropping old `role: tool` messages keeping the last N.
+- ~~B3. History is never compacted~~ — **done 2026-12-03**: `ContextCompactor` + `note` + `doc_outline/section`.
+  Possible next step: fold old *user/assistant* turns of long dialogs (today only tool results/args are compacted).
 - **B4. No `composer.json`/PSR-4** (custom autoloader) — hurts IDEs/third-party tests; can be added without
   changing runtime.
-- **B5. `storage/config.json` is written non-atomically** (`file_put_contents`), unlike `tool.json` (tmp+rename).
+- ~~B5. `storage/config.json` non-atomic~~ — **done 2026-12-03** (tmp + rename in `ModelRegistry::select()`).
 - **B6. No `llm add`** — a model is added only by editing `llm.json` by hand.
 - **B7. Leftover export temp files**: a crash between `file_put_contents` and `rename` can leave
   `*.locai-*.tmp` in the project — clean at startup and/or add to `.gitignore`.

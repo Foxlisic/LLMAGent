@@ -30,6 +30,7 @@ use LocAI\Llm\ModelRegistry;
 use LocAI\Llm\Response;
 use LocAI\Sandbox\SandboxManager;
 use LocAI\Testing\TestRunner;
+use LocAI\Tools\DocTools;
 use LocAI\Tools\SandboxTools;
 use LocAI\Tools\ToolRegistry;
 use LocAI\Tools\ToolRunner;
@@ -105,12 +106,14 @@ try {
     };
     $agent = (new ChatAgent($client))
         ->setContext($config['context_tokens'], $config['context_fill'])
+        ->setCompaction((int) ($config['compact_tool_chars'] ?? 2000))
         ->useMemory($memory);
 
     $runner = null;
     if (!isset($flags['no-tools'])) {
         $root = is_string($flags['root'] ?? null) ? $flags['root'] : $config['tools_root'];
         $runner = new ToolRunner($registry, $root, $config['tool_timeout']);
+        (new DocTools($runner->root()))->register($runner);
 
         if (!isset($flags['no-sandbox']) && is_file($config['docker_file'])) {
             $sandbox = new SandboxTools(
@@ -159,7 +162,7 @@ try {
     $ask = static function (string $text) use ($agent, $onDelta, $endThinking): void {
         $response = $agent->ask($text, $onDelta);
         $endThinking();
-        echo PHP_EOL, stats($response, $agent->contextUsed(), $agent->contextLimit()), PHP_EOL;
+        echo PHP_EOL, stats($response, $agent->contextUsed(), $agent->contextLimit(), $agent->compactedChars()), PHP_EOL;
     };
 
     if ($args !== []) {
@@ -240,7 +243,7 @@ function readInput(): string|false
     }
 }
 
-function stats(Response $r, int $used, int $limit): string
+function stats(Response $r, int $used, int $limit, int $compacted = 0): string
 {
     $parts = [sprintf('%.1f с', $r->seconds), 'finish: ' . ($r->finishReason ?? '—')];
     if (isset($r->usage['completion_tokens'])) {
@@ -250,5 +253,8 @@ function stats(Response $r, int $used, int $limit): string
         }
     }
     $parts[] = sprintf('контекст ~%d / %d', $used, $limit);
+    if ($compacted > 0) {
+        $parts[] = sprintf('сжато −%d симв.', $compacted);
+    }
     return '[' . implode(' · ', $parts) . ']';
 }

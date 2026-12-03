@@ -257,6 +257,58 @@
                 }
             },
             "max_output_chars": 4000
+        },
+        {
+            "name": "doc_outline",
+            "description": "Оглавление .md-файла: заголовки с номерами строк и размером каждого раздела. Смотри его вместо чтения документации целиком.",
+            "disabled": 0,
+            "handler": "doc.outline",
+            "params": {
+                "path": {
+                    "type": "path",
+                    "description": "Путь к .md-файлу относительно корня проекта",
+                    "required": true
+                }
+            },
+            "max_output_chars": 4000
+        },
+        {
+            "name": "doc_section",
+            "description": "Прочитать один раздел .md-файла (с подразделами) по заголовку или номеру строки из doc_outline.",
+            "disabled": 0,
+            "handler": "doc.section",
+            "params": {
+                "path": {
+                    "type": "path",
+                    "description": "Путь к .md-файлу относительно корня проекта",
+                    "required": true
+                },
+                "heading": {
+                    "type": "string",
+                    "description": "Текст заголовка (полностью или часть)",
+                    "required": false
+                },
+                "line": {
+                    "type": "integer",
+                    "description": "Номер строки заголовка из doc_outline (вместо heading)",
+                    "required": false
+                }
+            },
+            "max_output_chars": 12000
+        },
+        {
+            "name": "note",
+            "description": "Сохранить заметку: короткую выжимку из прочитанного (факты, имена, пути, строки, решения), которая понадобится дальше. Большие результаты инструментов после просмотра убираются из контекста — заметки остаются.",
+            "disabled": 0,
+            "handler": "agent.note",
+            "params": {
+                "text": {
+                    "type": "string",
+                    "description": "Текст заметки — только нужное дальше, без пересказа",
+                    "required": true
+                }
+            },
+            "max_output_chars": 200
         }
     ]
 }

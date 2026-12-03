@@ -47,10 +47,15 @@ $managerWith = static function (array $networkFields) use ($tmp): SandboxManager
     return new SandboxManager($file, $tmp, $tmp . '/state');
 };
 
-// --- реальный docker.json проекта ---
-$manager = new SandboxManager($config['docker_file'], $root, $config['sandbox_dir']);
+// --- рабочий docker.json проекта: только проверяем, что он проходит валидацию ---
+// (что в нём разрешено — решает пользователь; проверки ниже идут на собственном профиле теста)
+$real = new SandboxManager($config['docker_file'], $root, $config['sandbox_dir']);
+$check(in_array($real->networkOptions()['default'], $real->networkOptions()['allowed'], true), 'storage/docker.json проходит проверку сетей');
+
+// --- профиль «только none» ---
+$manager = $managerWith(['network' => 'none', 'network_allowed' => ['none']]);
 $net = $manager->networkOptions();
-$check($net['allowed'] === ['none'], 'проект разрешает только сеть none');
+$check($net['allowed'] === ['none'], 'профиль разрешает только сеть none');
 $check($net['default'] === 'none', 'сеть по умолчанию — none');
 
 // --- compose: режим сети всегда явный и только из NETWORK_MODES ---

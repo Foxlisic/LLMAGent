@@ -49,6 +49,10 @@ abstract class BaseAgent
     protected float $charsPerToken = 3.0;
     /** Память проекта (MEMORY.md): постоянный блок в конце системного промпта */
     protected ?ProjectMemory $memory = null;
+    /** Результаты инструментов длиннее этого (символов) убираются из истории после просмотра; 0 — не сжимать */
+    protected int $compactChars = 2000;
+    /** Сколько символов убрано сжатием за последний вопрос (для статистики) */
+    protected int $compactedChars = 0;
     /** @var (callable(string, string, string): void)|null */
     protected $onTool = null;
 
@@ -68,7 +72,47 @@ abstract class BaseAgent
     {
         $this->tools = $tools;
         $this->maxToolSteps = $maxSteps;
+        $this->registerNote();
         return $this;
+    }
+
+    /**
+     * Сжатие контекста: результаты инструментов длиннее $chars видны модели один шаг,
+     * затем заменяются пометкой (ContextCompactor). 0 — не сжимать.
+     */
+    public function setCompaction(int $chars): static
+    {
+        $this->compactChars = max(0, $chars);
+        $this->registerNote();
+        return $this;
+    }
+
+    /** Сколько символов контекста освободило сжатие за последний вопрос */
+    public function compactedChars(): int
+    {
+        return $this->compactedChars;
+    }
+
+    /**
+     * Инструмент note (handler agent.note): модель сохраняет выжимку из прочитанного.
+     * Заметка живёт в аргументах её вызова в истории — их сжатие не трогает.
+     */
+    private function registerNote(): void
+    {
+        if ($this->tools === null) {
+            return;
+        }
+        $hint = $this->compactChars > 0
+            ? "Большие результаты инструментов (длиннее {$this->compactChars} символов) ты видишь только на "
+                . 'следующем шаге — потом они убираются из контекста. Поэтому, прочитав документацию или большой '
+                . 'файл, сразу сохрани через note только то, что понадобится дальше: конкретные факты, имена, '
+                . 'пути, строки, решения — коротко, без пересказа. Остальное отбрось.'
+            : 'Важные факты из прочитанного можно сохранить через note — коротко, только нужное дальше.';
+        $this->tools->addHandler(
+            'agent.note',
+            static fn (array $v): string => 'Заметка сохранена (' . mb_strlen((string) ($v['text'] ?? '')) . ' симв.).',
+            $hint,
+        );
     }
 
     /** Окно модели и доля, после которой инструменты больше не вызываются */
@@ -104,9 +148,14 @@ abstract class BaseAgent
     {
         $mark = count($this->history);
         $this->history[] = ['role' => 'user', 'content' => $text];
+        $this->compactedChars = 0;
 
         try {
             for ($step = 0; ; $step++) {
+                // Результаты, которые модель уже видела и на которые ответила, — из контекста
+                [$this->history, $removed] = ContextCompactor::compact($this->history, $this->compactChars);
+                $this->compactedChars += $removed;
+
                 // Лимит: шагов или контекста. Тогда последний запрос — без инструментов и с объяснением
                 $limit = null;
                 if ($this->tools !== null && $step > 0) {

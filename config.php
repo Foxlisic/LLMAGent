@@ -40,4 +40,13 @@ return [
     // Тесты: php bin/chat.php test
     'tests_file'       => __DIR__ . '/storage/tests.json',
     'test_results_dir' => __DIR__ . '/storage/test-results',
+    // Конвертация документов (pandoc на хосте): php bin/chat.php pandoc check
+    // css — файл стилей для PDF/HTML; pdf_engine — движок PDF ('' — движок по умолчанию у pandoc)
+    'pandoc' => [
+        'bin'        => 'pandoc',
+        'css'        => __DIR__ . '/storage/pandoc.css',
+        'pdf_engine' => 'weasyprint',
+        'timeout'    => 60,
+        'max_files'  => 10,
+    ],
 ];

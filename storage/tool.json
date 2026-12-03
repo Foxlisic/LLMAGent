@@ -309,6 +309,35 @@
                 }
             },
             "max_output_chars": 200
+        },
+        {
+            "name": "pandoc_convert",
+            "description": "Конвертировать .md-файлы проекта в PDF или HTML (pandoc на хосте). Вызывать только по явной просьбе пользователя.",
+            "disabled": 0,
+            "handler": "pandoc.convert",
+            "params": {
+                "paths": {
+                    "type": "string",
+                    "description": "Список .md-файлов проекта через запятую",
+                    "required": true
+                },
+                "format": {
+                    "type": "string",
+                    "description": "Формат результата",
+                    "required": false
+                },
+                "output": {
+                    "type": "string",
+                    "description": "Куда сохранить результат (для одного файла)",
+                    "required": false
+                },
+                "overwrite": {
+                    "type": "integer",
+                    "description": "1 — разрешено заменить существующий файл",
+                    "required": false
+                }
+            },
+            "max_output_chars": 2000
         }
     ]
 }

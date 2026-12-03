@@ -21,6 +21,7 @@ declare(strict_types=1);
 use LocAI\Agent\ChatAgent;
 use LocAI\Agent\ProjectMemory;
 use LocAI\Cli\LlmCommand;
+use LocAI\Cli\PandocCommand;
 use LocAI\Cli\SandboxCommand;
 use LocAI\Cli\TestCommand;
 use LocAI\Cli\ToolsCommand;
@@ -31,6 +32,7 @@ use LocAI\Llm\Response;
 use LocAI\Sandbox\SandboxManager;
 use LocAI\Testing\TestRunner;
 use LocAI\Tools\DocTools;
+use LocAI\Tools\PandocTools;
 use LocAI\Tools\SandboxTools;
 use LocAI\Tools\ToolRegistry;
 use LocAI\Tools\ToolRunner;
@@ -61,6 +63,12 @@ try {
 
     if (($args[0] ?? '') === 'tools') {
         exit((new ToolsCommand($registry))->run(array_slice($args, 1)));
+    }
+
+    if (($args[0] ?? '') === 'pandoc') {
+        $root = is_string($flags['root'] ?? null) ? $flags['root'] : $config['tools_root'];
+        $pandoc = new PandocTools($root, (array) ($config['pandoc'] ?? []));
+        exit((new PandocCommand($pandoc))->run(array_slice($args, 1)));
     }
 
     $models = new ModelRegistry($config['llm_file'], $config['config_file']);
@@ -114,6 +122,9 @@ try {
         $root = is_string($flags['root'] ?? null) ? $flags['root'] : $config['tools_root'];
         $runner = new ToolRunner($registry, $root, $config['tool_timeout']);
         (new DocTools($runner->root()))->register($runner);
+
+        // Конвертация документов работает на хосте: без pandoc инструмент не предлагается
+        (new PandocTools($runner->root(), (array) ($config['pandoc'] ?? [])))->register($runner);
 
         if (!isset($flags['no-sandbox']) && is_file($config['docker_file'])) {
             $sandbox = new SandboxTools(

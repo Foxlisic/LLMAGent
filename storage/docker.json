@@ -12,7 +12,7 @@
             "cpus": 1,
             "pids": 128,
             "network": "none",
-            "network_allowed": ["none"],
+            "network_allowed": ["none","bridge"],
             "exec_timeout": 30,
             "exec_timeout_max": 120,
             "put_max_bytes": 1048576,

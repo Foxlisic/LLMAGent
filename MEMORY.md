@@ -41,7 +41,7 @@ Deps: **PHP 8.1+** + **`curl`** only — no `composer.json`, custom autoloader; 
 | `storage/llm.json` / `config.json` / `tool.json` / `docker.json` / `tests.json` | models / selected model / tools / sandbox profile / agent tests |
 | `storage/sandboxes/<id>/`, `storage/test-results/` | runtime state (`.gitignore`) |
 | `JOURNAL.md` | журнал изменений (не в системном промпте; читается инструментами по необходимости) |
-| `docker/php/Dockerfile` | sandbox image (PHP CLI, composer, sqlite3, intl, zip, bcmath, git) |
+| `docker/php/Dockerfile` | sandbox image (PHP CLI, composer, sqlite3, intl, zip, bcmath, gd, ast, xml, git) |
 | `test/*.php` | offline tests, no model/Docker: `project_memory.php`, `sandbox_network.php` (B2) |
 
 4107 PHP lines in `src`+`bin`+`test` (biggest: `SandboxManager` 581, `ToolRunner` 386, `SandboxTools` 295,

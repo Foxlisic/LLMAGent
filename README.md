@@ -184,7 +184,7 @@ php bin/chat.php sandbox stop ID|all
 php bin/chat.php sandbox cleanup                     # удалить осиротевшие (их агент упал)
 ```
 
-Образ `docker/php/Dockerfile`: PHP CLI, composer, sqlite3 (+ pdo_sqlite), intl, zip, bcmath, git, unzip.
+Образ `docker/php/Dockerfile`: PHP CLI, composer, sqlite3 (+ pdo_sqlite), intl, zip, bcmath, gd (freetype, jpeg, webp), ast, xml (dom, simplexml, xmlreader, xmlwriter), git, unzip. Расширения ставятся из исходников PHP (`docker-php-ext-install`, `pecl install ast`): PHP в образе собран сам, поэтому apt-пакеты `php-gd`/`php-xml`/`php-ast` не используются — они тянули бы чужой PHP с другим `extension_dir`.
 
 Что задаёт `docker.json` (профиль `php`):
 - `php_versions` — разрешённые версии (первая — по умолчанию);

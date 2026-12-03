@@ -8,6 +8,27 @@
 Правило: после любой правки файлов проекта дописать сюда одну строку и вернуть обновлённые
 `JOURNAL.md` (и `MEMORY.md`, если менялась память) в проект через `sandbox_export`.
 
+## 2026-12-03
+
+- `docker/php/Dockerfile`: в образ песочницы добавлены **gd, ast, xml** (`php-gd`, `php-ast`, `php-xml`
+  из задачи). Ставятся не apt-пакетами, а из исходников PHP: PHP в официальном образе собран сам
+  (`/usr/src/php.tar.xz`, свой `extension_dir`), поэтому `apt install php-gd/php-xml/php-ast` тянул бы
+  отдельный PHP из Debian с чужим `extension_dir`. Вместо этого: `docker-php-ext-configure gd
+  --with-freetype --with-jpeg --with-webp` + `docker-php-ext-install gd`; xml-группа (`xml dom simplexml
+  xmlreader xmlwriter`) — условно, через `php -m | grep -qi` (в базовом образе `php:*-cli` она уже
+  встроена, ставится только если её нет); ast — `pecl install ast` + `docker-php-ext-enable ast`
+  (apt-пакета под этот PHP нет). В apt-зависимости добавлены `libpng-dev libjpeg-dev libfreetype-dev
+  libwebp-dev zlib1g-dev libxml2-dev pkg-config` (по `PKG_CHECK_MODULES` из `ext/gd/config.m4`; gd обязан
+  включить хотя бы один формат, иначе configure падает). В конец RUN добавлены проверки `php -m` для
+  `gd`/`ast`/`xml`/`dom` — сборка падает сразу, если расширение не поднялось. Описание образа
+  обновлено в `README.md` (§Песочница в Docker) и в карте файлов `MEMORY.md`.
+  Check: `sh -n` на извлечённой цепочке RUN чистый, прогон цепочки с заглушками
+  `apt-get`/`docker-php-ext-*`/`pecl` — без ошибок; флаги gd сверены с `ext/gd/config.m4` из tarball
+  образа; на живом образе песочницы (PHP 8.3.37) подтверждено, что `gd` и `ast` отсутствуют, а
+  `xml/dom/SimpleXML/xmlreader/xmlwriter` уже есть. Сборка в песочнице (сеть `none`) не проверялась,
+  **проверено на хосте с интернетом**: `php bin/chat.php sandbox build --php=8.3` собирается чисто,
+  тест в песочнице показал ожидаемое поведение — gd, ast и xml-группа установлены.
+
 ## 2026-12-02
 
 - Журнал вынесен из `MEMORY.md` в этот файл: история больше не занимает место в системном промпте,

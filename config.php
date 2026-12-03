@@ -17,6 +17,11 @@ return [
     'context_tokens'  => 128000,
     'context_fill'    => 0.8,
 
+    // SOCKS5-прокси для запросов к модели по умолчанию: 'socks5h://[user:pass@]host:port' или
+    // 'host:port'; '' — работать напрямую. Модель в llm.json может задать свой proxy,
+    // LOCAI_PROXY переопределяет оба.
+    'proxy'           => '',
+
     // Инструменты
     'tools_file'       => __DIR__ . '/storage/tool.json',
     // Корень, внутри которого инструменты видят файлы (по умолчанию — текущая папка; или --root=...)

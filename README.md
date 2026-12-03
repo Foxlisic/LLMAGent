@@ -113,7 +113,11 @@ php bin/chat.php --model=ollama "..." # разово другая модель
 - `options` — поля запроса по умолчанию. Для новых моделей OpenAI вместо `max_tokens` —
   `max_completion_tokens`; reasoning-модели могут не принимать `temperature`.
 - `context_tokens` — окно модели: от него агент считает, когда перестать звать инструменты.
-- `LOCAI_BASE_URL` / `LOCAI_MODEL` / `LOCAI_API_KEY` переопределяют поля выбранной модели.
+- `proxy` — SOCKS5-прокси для запросов к этой модели: `socks5://[user:pass@]host:port`,
+  `socks5h://...` (DNS тоже через прокси) или просто `host:port`. Только SOCKS5; http/https-прокси
+  отклоняются. `proxy: ""` — работать напрямую. Без своего `proxy` у модели действует `proxy` из
+  `config.php`. Локальные адреса (`127.0.0.1`, `localhost`, `::1`) через прокси не гонятся.
+- `LOCAI_BASE_URL` / `LOCAI_MODEL` / `LOCAI_API_KEY` / `LOCAI_PROXY` переопределяют поля выбранной модели.
 
 ## Инструменты
 

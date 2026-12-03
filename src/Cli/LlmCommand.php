@@ -36,6 +36,9 @@ final class LlmCommand
             }
             echo '    ', $m['base_url'], '  модель: ', $m['model'] ?? '(первая с сервера)',
                  '  поток: ', ($m['stream'] ?? true) ? 'да' : 'нет', PHP_EOL;
+            if (!empty($m['proxy'])) {
+                echo '    прокси: ', $m['proxy'], PHP_EOL;
+            }
             if (!empty($m['api_key_env'])) {
                 $set = ModelRegistry::apiKey($m) !== null ? 'задан' : 'НЕ задан';
                 echo "    ключ: \${$m['api_key_env']} ({$set})", PHP_EOL;

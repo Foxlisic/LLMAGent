@@ -41,6 +41,9 @@ final class ModelRegistry
             if (($m['api'] ?? 'openai') !== 'openai') {
                 throw new LlmException("{$llmFile}: модель «{$name}»: протокол «{$m['api']}» не поддерживается (есть: openai)");
             }
+            if (($m['proxy'] ?? null) !== null && !is_string($m['proxy'])) {
+                throw new LlmException("{$llmFile}: модель «{$name}»: proxy — строка socks5://[user:pass@]host:port");
+            }
         }
         $this->models = $data['models'];
     }
@@ -110,6 +113,11 @@ final class ModelRegistry
         $config['stream']   = (bool) ($m['stream'] ?? true);
         $config['options']  = $m['options'] ?? [];
         $config['headers']  = $m['headers'] ?? [];
+        // SOCKS5-прокси: LOCAI_PROXY важнее proxy модели в llm.json, тот важнее 'proxy' в config.php
+        $env = getenv('LOCAI_PROXY');
+        $config['proxy'] = $env !== false && $env !== ''
+            ? $env
+            : ($m['proxy'] ?? $config['proxy'] ?? null);
         foreach (['context_tokens', 'timeout', 'connect_timeout'] as $key) {
             if (isset($m[$key])) {
                 $config[$key] = $m[$key];

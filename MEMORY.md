@@ -72,7 +72,7 @@ Errors: `ToolFailure` → text into history for the model; `LlmException`/`Sandb
 
 ## 4. Constants and limits (change deliberately)
 
-- `config.php`: `connect_timeout` 5 / `timeout` 600 s · `context_tokens` 128000, `context_fill` 0.8 (`llm.json` wins)
+- `config.php`: `connect_timeout` 5 / `timeout` 600 s · `context_tokens` 128000, `context_fill` 0.8 (`llm.json` wins) · `proxy` `''` — SOCKS5-прокси по умолчанию (только `socks5`/`socks5h`/`host:port`; приоритет: `LOCAI_PROXY` > `proxy` модели в `llm.json` > `config.php`; запросы к `127.0.0.1`/`localhost`/`::1` идут мимо прокси)
   · `tool_timeout` 20 s · `max_tool_steps` 64 rounds/question (`BaseAgent` default 8)
   · `compact_tool_chars` 2000 (`BaseAgent` default 2000, 0 = off; `ContextCompactor::ARG_MAX_CHARS` 300) · `allowed_commands`
   `rg cat head tail wc ls file` (read-only) · `memory_file` `MEMORY.md`, `memory_max_bytes` 32768 (0 = off)

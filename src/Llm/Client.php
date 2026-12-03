@@ -20,6 +20,12 @@ final class Client
     private bool $streaming;
     /** @var array<string, string> дополнительные HTTP-заголовки */
     private array $headers;
+    /** SOCKS5-прокси: 'user:pass@host:port' или null — работать напрямую */
+    private ?string $proxy;
+    /** CURLPROXY_SOCKS5 или CURLPROXY_SOCKS5_HOSTNAME (DNS тоже через прокси) */
+    private int $proxyType;
+    /** адреса, которые не гонятся через прокси (CURLOPT_NOPROXY); '' — прокси для всех запросов */
+    private string $proxyExcept;
 
     public function __construct(array $config)
     {
@@ -34,6 +40,71 @@ final class Client
         );
         $this->streaming      = (bool) ($config['stream'] ?? true);
         $this->headers        = $config['headers'] ?? [];
+        [$this->proxy, $this->proxyType, $this->proxyExcept] = self::parseProxy($config['proxy'] ?? null);
+    }
+
+    /**
+     * Настройка прокси -> [адрес для CURLOPT_PROXY, CURLOPT_PROXYTYPE, CURLOPT_NOPROXY].
+     * Форматы: 'host', 'host:port', 'socks5://host:port', 'socks5h://user:pass@host:port'
+     * (socks5h — DNS тоже через прокси), '' или 'none' — прокси не использовать.
+     * @return array{0: ?string, 1: int, 2: string}
+     */
+    private static function parseProxy(mixed $proxy): array
+    {
+        if (!is_string($proxy) || $proxy === '') {
+            return [null, CURLPROXY_SOCKS5_HOSTNAME, ''];
+        }
+        $proxy = trim($proxy);
+        if ($proxy === 'none' || strcasecmp($proxy, 'off') === 0) {
+            return [null, CURLPROXY_SOCKS5_HOSTNAME, ''];
+        }
+
+        // без схемы — считаем socks5h: адрес сервера модели резолвит прокси
+        if (preg_match('#^[a-z0-9]+://#i', $proxy) !== 1) {
+            $proxy = 'socks5h://' . $proxy;
+        }
+
+        $parts = parse_url($proxy);
+        $scheme = strtolower((string) ($parts['scheme'] ?? ''));
+        if ($parts === false || ($scheme !== 'socks5' && $scheme !== 'socks5h') || empty($parts['host'])) {
+            throw new LlmException(
+                "Прокси «{$proxy}»: поддерживается только socks5 (socks5h — с DNS через прокси), формат socks5://[user:pass@]host:port"
+            );
+        }
+
+        $port = $parts['port'] ?? 1080;
+        if (!is_int($port) || $port < 1 || $port > 65535) {
+            throw new LlmException("Прокси «{$proxy}»: недопустимый порт");
+        }
+
+        $auth = isset($parts['user'])
+            ? rawurldecode($parts['user']) . ':' . rawurldecode((string) ($parts['pass'] ?? '')) . '@'
+            : '';
+        $address = $auth . $parts['host'] . ':' . $port;
+
+        // проксиremote → локальные серверы модели не гоним через прокси; прокси локальный → прокси для всех
+        $proxyIsLocal = self::isLocalAddress($parts['host']);
+        return [$address, $scheme === 'socks5' ? CURLPROXY_SOCKS5 : CURLPROXY_SOCKS5_HOSTNAME,
+                $proxyIsLocal ? '' : 'localhost,127.0.0.1,::1'];
+    }
+
+    private static function isLocalAddress(string $host): bool
+    {
+        $host = strtolower($host);
+        return in_array($host, ['localhost', '127.0.0.1', '0.0.0.0', '::1'], true) || str_starts_with($host, '127.');
+    }
+
+    /** Нужен ли прокси для запроса к текущему base_url */
+    private function usesProxy(): bool
+    {
+        if ($this->proxy === null) {
+            return false;
+        }
+        if ($this->proxyExcept === '') {
+            return true;
+        }
+        $host = parse_url($this->baseUrl, PHP_URL_HOST);
+        return !is_string($host) || !self::isLocalAddress($host);
     }
 
     /** @return string[] id моделей, которые отдаёт сервер */
@@ -269,15 +340,23 @@ final class Client
             curl_setopt($ch, CURLOPT_POSTFIELDS, json_encode($body, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
         }
         curl_setopt($ch, CURLOPT_HTTPHEADER, $headers);
+        if ($this->usesProxy()) {
+            curl_setopt($ch, CURLOPT_PROXY, $this->proxy);
+            curl_setopt($ch, CURLOPT_PROXYTYPE, $this->proxyType);
+            if ($this->proxyExcept !== '') {
+                curl_setopt($ch, CURLOPT_NOPROXY, $this->proxyExcept);
+            }
+        }
         return $ch;
     }
 
     private function describeCurlError(int $errno, string $error): string
     {
+        $viaProxy = $this->proxy === null ? '' : ", прокси {$this->proxy}";
         return match ($errno) {
-            CURLE_COULDNT_CONNECT     => "Сервер модели недоступен ({$this->baseUrl}). Он запущен?",
+            CURLE_COULDNT_CONNECT     => "Сервер модели недоступен ({$this->baseUrl}{$viaProxy}). Он запущен?",
             CURLE_OPERATION_TIMEDOUT  => "Таймаут запроса к {$this->baseUrl} ({$error})",
-            default                   => "Ошибка соединения с {$this->baseUrl}: {$error} (curl {$errno})",
+            default                   => "Ошибка соединения с {$this->baseUrl}{$viaProxy}: {$error} (curl {$errno})",
         };
     }
 }

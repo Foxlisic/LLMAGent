@@ -115,6 +115,12 @@ try {
     $agent = (new ChatAgent($client))
         ->setContext($config['context_tokens'], $config['context_fill'])
         ->setCompaction((int) ($config['compact_tool_chars'] ?? 2000))
+        ->setFolding(
+            (float) ($config['chat_fold_at'] ?? 0.6),
+            (float) ($config['chat_fold_to'] ?? 0.3),
+            (int) ($config['chat_keep_turns'] ?? 2),
+            (bool) ($config['chat_fold_llm'] ?? true),
+        )
         ->useMemory($memory);
 
     $runner = null;
@@ -164,6 +170,10 @@ try {
             echo $content;
         }
     };
+    $agent->onNotice(static function (string $text) use ($endThinking, $dim): void {
+        $endThinking();
+        echo $dim("[context] {$text}"), PHP_EOL;
+    });
     $agent->onTool(static function (string $name, string $args, string $result) use ($endThinking, $dim): void {
         $endThinking();
         $status = str_starts_with($result, 'Ошибка:') ? strtok($result, "\n") : mb_strlen($result) . ' симв.';

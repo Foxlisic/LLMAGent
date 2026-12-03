@@ -29,6 +29,8 @@ Deps: **PHP 8.1+** + **`curl`** only — no `composer.json`, custom autoloader; 
 | `src/Agent/BaseAgent.php` | system prompt + history + tool loop + context/limit accounting: `TOOLS_HINT`, `LIMIT_NOTES`, `ask()`, `calibrate()` |
 | `src/Agent/ChatAgent.php` | sample agent; `USAGE`/`usage()`/`usageHint()` = CLI help text |
 | `src/Agent/ProjectMemory.php` | `MEMORY.md` → system-prompt block: `load`, `appendTo`, `describe`, truncation |
+| `src/Agent/ChatArchive.php` | session archive: every history message by stable id `#N` (`add`/`get`/`truncate`/`render`/`search`); originals survive compaction and folding |
+| `src/Agent/ChatFolder.php` | folding old turns into the summary message (`absorb()`, `message()`, `SUMMARIZE_PROMPT`, `MARKER`, limits); index lines `#id …` + notes + LLM summary |
 | `src/Agent/ContextCompactor.php` | history compaction: seen tool results > `compact_tool_chars` → stub; long args of executed calls → stub; `note` args kept |
 | `src/Tools/DocTools.php` | `doc.outline` / `doc.section` handlers: read `.md` by sections (headings in code fences ignored) |
 | `src/Tools/PandocTools.php` | `pandoc.convert` handler (**host-side**, not sandbox): `.md` → pdf/html; `FORMATS` whitelist, `resolveInputs()`/`planOutputs()`/`checkOutput()`, atomic tmp+rename, `check()`, `available()`, `description()` |
@@ -62,7 +64,8 @@ bin/chat.php → bootstrap (config) → subcommands (sandbox|tools|llm|test|pand
   DocTools(root)->register(ToolRunner); PandocTools(root, config['pandoc'])->register(ToolRunner) — only when
   pandoc exists on the host; BaseAgent registers `agent.note` itself in useTools()/setCompaction()
   ToolRegistry(tool.json) → ToolRunner(root, timeout); ToolRunner::addHandler('sandbox.*') ← SandboxTools
-  agent->ask(): loop { ContextCompactor::compact(history); messages() = system(+memory block +TOOLS_HINT +hints()) + history
+  agent->ask(): loop { ContextCompactor::compact(history, ids); used > chat_fold_at → fold() (old turns → ChatFolder summary);
+                      messages() = system(+memory block +TOOLS_HINT +hints()) + [summary] + history
                       → stream()/chat() → tool_calls ? ToolRunner::run() → history : answer }
   SandboxTools::shutdown() via register_shutdown_function + pcntl signals
 ```
@@ -74,6 +77,9 @@ Errors: `ToolFailure` → text into history for the model; `LlmException`/`Sandb
 
 - `config.php`: `connect_timeout` 5 / `timeout` 600 s · `context_tokens` 128000, `context_fill` 0.8 (`llm.json` wins) · `proxy` `''` — SOCKS5-прокси по умолчанию (только `socks5`/`socks5h`/`host:port`; приоритет: `LOCAI_PROXY` > `proxy` модели в `llm.json` > `config.php`; запросы к `127.0.0.1`/`localhost`/`::1` идут мимо прокси)
   · `tool_timeout` 20 s · `max_tool_steps` 64 rounds/question (`BaseAgent` default 8)
+  · `chat_fold_at` 0.6 / `chat_fold_to` 0.3 of the limit, `chat_keep_turns` 2, `chat_fold_llm` true
+    (`ChatFolder`: `INDEX_MAX_LINES` 60, `NOTES_MAX_CHARS` 3000, `SUMMARY_MAX_CHARS` 2500, `TRANSCRIPT_MAX_CHARS` 16000;
+    `BaseAgent::READ_CHUNK` 6000)
   · `compact_tool_chars` 2000 (`BaseAgent` default 2000, 0 = off; `ContextCompactor::ARG_MAX_CHARS` 300) · `allowed_commands`
   `rg cat head tail wc ls file` (read-only) · `memory_file` `MEMORY.md`, `memory_max_bytes` 32768 (0 = off)
   · `tools_root` = `LOCAI_TOOLS_ROOT`|`getcwd()`, `--root` overrides.
@@ -97,7 +103,7 @@ Errors: `ToolFailure` → text into history for the model; `LlmException`/`Sandb
   (127.0.0.1:8081, `qwen3.8-flash-next-iq3_xxs`, selected), `ollama` (127.0.0.1:11434, qwen3:8b), `openai`
   (`OPENAI_API_KEY`).
 - Tools active by default: `search`, `read_file`, `head_file`, `tail_file`, `count_lines`, `list_dir`,
-  `file_type`, `doc_outline`, `doc_section`, `note`, `pandoc_convert`, `sandbox_start|exec|stop|put_file|run|export`. `handler` tools are visible only if registered
+  `file_type`, `doc_outline`, `doc_section`, `note`, `read_chat_message`, `search_chat`, `pandoc_convert`, `sandbox_start|exec|stop|put_file|run|export`. `handler` tools are visible only if registered
   (`ToolRunner::names()`); edit their description/enable state via `tools`, never the command.
 
 ## 5. Invariants (do not break when editing)
@@ -111,12 +117,15 @@ Errors: `ToolFailure` → text into history for the model; `LlmException`/`Sandb
 5. Tool errors are text for the model + hint "Other tools: …".
 6. After the steps/context limit tools are no longer offered; if the model still asks for a tool (Qwen writes
    `<tool_call>`) the answer is marked `finishReason: tool_limit`.
-7. A failed question is removed from history completely (`array_splice($this->history, $mark)`).
+7. A failed question is removed from history and archive completely (`rollback($markId)`); ids continue without gaps.
 8. Session sandboxes are stopped on any exit (`register_shutdown_function` + signals).
 9. Any path from the model is normalized; `..`, `\`, NUL, absolute → rejected.
 10. State in `.gitignore`: `storage/sandboxes/`, `storage/test-results/`.
 11. Compaction never touches the system prompt, the last assistant message and what follows it, or `note`
     arguments; it is idempotent (stub prefix `[Убрано из контекста`) — safe to run before every request.
+12. Every history append goes through `BaseAgent::push()` (history + `ids` + archive stay in sync). Folding takes
+    whole turns only (from a `user` message), keeps the last `chat_keep_turns`, so tool_call/result pairs are never
+    split; the summary is a separate `user` message after the system prompt, never part of it.
 
 ## 6. Sandbox facts (not obvious from the code)
 
@@ -168,7 +177,8 @@ profile (see §6).
   `ToolRegistry::validate()`, `ToolRunner::resolvePath()/truncate()`, `ModelRegistry::apply()` with env
   overrides, `Client::consumeChunk()` on fixed chunks.
 - ~~B3. History is never compacted~~ — **done 2026-12-03**: `ContextCompactor` + `note` + `doc_outline/section`.
-  Possible next step: fold old *user/assistant* turns of long dialogs (today only tool results/args are compacted).
+  ~~Fold old user/assistant turns~~ — **done 2026-12-03**: `ChatArchive` + `ChatFolder`, `read_chat_message`/`search_chat`.
+  Later: persist the archive (JSONL) across sessions; embedding RAG over it only if substring search is not enough.
 - **B4. No `composer.json`/PSR-4** (custom autoloader) — hurts IDEs/third-party tests; can be added without
   changing runtime.
 - ~~B5. `storage/config.json` non-atomic~~ — **done 2026-12-03** (tmp + rename in `ModelRegistry::select()`).

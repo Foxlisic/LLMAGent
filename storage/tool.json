@@ -338,6 +338,39 @@
                 }
             },
             "max_output_chars": 2000
+        },
+        {
+            "name": "read_chat_message",
+            "description": "Полный текст сообщения диалога по номеру #N — свёрнутого в сводку или убранного из контекста (пометка «Убрано из контекста #N»). Длинное отдаётся частями.",
+            "disabled": 0,
+            "handler": "agent.read_message",
+            "params": {
+                "id": {
+                    "type": "integer",
+                    "description": "Номер сообщения N из сводки или пометки",
+                    "required": true
+                },
+                "offset": {
+                    "type": "integer",
+                    "description": "С какого символа продолжить (для длинных сообщений)",
+                    "required": false
+                }
+            },
+            "max_output_chars": 8000
+        },
+        {
+            "name": "search_chat",
+            "description": "Поиск по всем сообщениям текущего диалога, включая свёрнутые: номера #N и фрагменты вокруг совпадения.",
+            "disabled": 0,
+            "handler": "agent.search_chat",
+            "params": {
+                "query": {
+                    "type": "string",
+                    "description": "Подстрока для поиска (без учёта регистра): имя файла, функции, слово из вопроса",
+                    "required": true
+                }
+            },
+            "max_output_chars": 4000
         }
     ]
 }

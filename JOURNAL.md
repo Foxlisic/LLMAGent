@@ -10,6 +10,17 @@
 
 ## 2026-12-03
 
+- **Сворачивание диалога (step13).** Новые `src/Agent/ChatArchive.php` (архив сессии: у каждого сообщения
+  постоянный номер `#N`, оригинал хранится после сжатия/сворачивания, поиск подстрокой) и
+  `src/Agent/ChatFolder.php` (партия старых ходов → сводка: итог от модели + заметки `note` дословно +
+  строки «Ход» `#id …`). `BaseAgent`: все добавления через `push()`, откат `rollback()`, `fold()` при заполнении
+  > `chat_fold_at` (0.6) до ~`chat_fold_to` (0.3), последние `chat_keep_turns` (2) хода не трогаются;
+  сводка — отдельное `user`-сообщение сразу после системного (кеш начала контекста не ломается);
+  `onNotice()` → `[context] свёрнуто …` в чате. Инструменты `read_chat_message(id, offset)` и `search_chat(query)`
+  (обработчики `agent.read_message`/`agent.search_chat`). Пометка сжатия теперь называет `read_chat_message(id=N)`.
+  `config.php`: `chat_fold_at/to/keep_turns/llm`. Проверено: `test/chat_folding.php` (26 ok), прежние офлайн-тесты
+  зелёные, прогон с имитацией сервера модели (8 вопросов, контекст 4000 → две партии, итог пишет модель).
+
 - SOCKS5-прокси для запросов к модели (`src/Llm/Client.php`, `src/Llm/ModelRegistry.php`,
   `config.php`, `src/Cli/LlmCommand.php`, README §Модели): строка `socks5://[user:pass@]host:port`,
   `socks5h://...` или `host:port`; только SOCKS5 (другие схемы → `LlmException`). `CURLOPT_PROXY` /

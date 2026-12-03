@@ -147,6 +147,12 @@ final class TestRunner
         return $agent
             ->setContext($this->config['context_tokens'], $this->config['context_fill'])
             ->setCompaction((int) ($this->config['compact_tool_chars'] ?? 2000))
+            ->setFolding(
+                (float) ($this->config['chat_fold_at'] ?? 0.6),
+                (float) ($this->config['chat_fold_to'] ?? 0.3),
+                (int) ($this->config['chat_keep_turns'] ?? 2),
+                (bool) ($this->config['chat_fold_llm'] ?? true),
+            )
             ->useTools($runner, (int) ($test['max_tool_steps'] ?? $this->config['max_tool_steps']))
             ->onTool(function (string $name, string $args, string $result) use (&$tools): void {
                 $tools[] = ['name' => $name, 'args' => $args, 'result' => mb_substr($result, 0, 500)];

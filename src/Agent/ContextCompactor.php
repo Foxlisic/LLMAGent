@@ -29,9 +29,10 @@ final class ContextCompactor
 
     /**
      * @param array<int, array> $history сообщения без системного промпта
+     * @param int[] $ids номера сообщений в архиве (параллельно $history) — для ссылки read_chat_message
      * @return array{0: array<int, array>, 1: int, 2: int} [новая история, убрано символов, сжато элементов]
      */
-    public static function compact(array $history, int $maxChars): array
+    public static function compact(array $history, int $maxChars, array $ids = []): array
     {
         if ($maxChars <= 0) {
             return [$history, 0, 0];
@@ -72,7 +73,7 @@ final class ContextCompactor
                     continue;
                 }
                 [$name, $args] = $calls[(string) ($m['tool_call_id'] ?? '')] ?? ['?', ''];
-                $stub = self::stub($name, $args, $content, $len);
+                $stub = self::stub($name, $args, $content, $len, isset($ids[$i]) ? (int) $ids[$i] : null);
                 $history[$i]['content'] = $stub;
                 $removed += $len - mb_strlen($stub);
                 $count++;
@@ -110,15 +111,16 @@ final class ContextCompactor
         return [$history, $removed, $count];
     }
 
-    private static function stub(string $name, string $args, string $content, int $len): string
+    private static function stub(string $name, string $args, string $content, int $len, ?int $id = null): string
     {
         $argsShort = mb_strlen($args) > 160 ? mb_substr($args, 0, 160) . '…' : $args;
         $first = trim((string) strtok($content, "\n"));
         if (mb_strlen($first) > 160) {
             $first = mb_substr($first, 0, 160) . '…';
         }
-        return self::STUB_PREFIX . ": результат {$name} {$argsShort} — {$len} симв., ты его уже видел. "
+        $full = $id !== null ? " Полный текст: read_chat_message(id={$id})." : '';
+        return self::STUB_PREFIX . ($id !== null ? " #{$id}" : '') . ": результат {$name} {$argsShort} — {$len} симв., ты его уже видел. "
             . "Начало: «{$first}». Нужное из него должно быть в твоих заметках (note); если чего-то не хватает — "
-            . 'перечитай точечно (doc_section, search, head_file), а не целиком.]';
+            . "перечитай точечно (doc_section, search, head_file), а не целиком.{$full}]";
     }
 }

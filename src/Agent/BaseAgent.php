@@ -30,6 +30,13 @@ abstract class BaseAgent
         В ответе кратко перечисли, какие файлы и что в них изменено.
         TXT;
 
+    private const ARCHIVE_HINT = 'У сообщений диалога есть постоянные номера #N (они видны в сводке начала диалога '
+        . 'и в пометках «Убрано из контекста»). Полный текст убранного сообщения — read_chat_message(id), '
+        . 'поиск по всем сообщениям сеанса — search_chat(query). Доставай только то, что нужно сейчас.';
+
+    /** Сколько символов сообщения отдаёт read_chat_message за раз */
+    private const READ_CHUNK = 6000;
+
     private const LIMIT_NOTES = [
         'steps'   => 'Лимит вызовов инструментов на этот вопрос исчерпан, инструменты больше недоступны. '
             . 'Ответь пользователю сейчас по уже собранным данным: что удалось выяснить или сделать, '
@@ -38,8 +45,16 @@ abstract class BaseAgent
             . 'по уже собранным данным: что удалось выяснить или сделать, что не получилось и почему.',
     ];
 
-    /** @var array<int, array> история без системного промпта */
+    /** @var array<int, array> история без системного промпта (и без сводки свёрнутого начала) */
     protected array $history = [];
+    /** @var int[] номера сообщений истории в архиве — параллельно $history */
+    protected array $ids = [];
+    /** Все сообщения сеанса в исходном виде, с постоянными номерами #N */
+    protected ?ChatArchive $archive = null;
+    /** Сворачивание ранних ходов в сводку; null — выключено */
+    protected ?ChatFolder $folder = null;
+    /** @var (callable(string): void)|null сообщения о работе с контекстом (свёрнуто, сводка не удалась) */
+    protected $onNotice = null;
 
     protected ?ToolRunner $tools = null;
     protected int $maxToolSteps = 8;
@@ -72,7 +87,7 @@ abstract class BaseAgent
     {
         $this->tools = $tools;
         $this->maxToolSteps = $maxSteps;
-        $this->registerNote();
+        $this->registerAgentTools();
         return $this;
     }
 
@@ -83,7 +98,7 @@ abstract class BaseAgent
     public function setCompaction(int $chars): static
     {
         $this->compactChars = max(0, $chars);
-        $this->registerNote();
+        $this->registerAgentTools();
         return $this;
     }
 
@@ -97,11 +112,50 @@ abstract class BaseAgent
      * Инструмент note (handler agent.note): модель сохраняет выжимку из прочитанного.
      * Заметка живёт в аргументах её вызова в истории — их сжатие не трогает.
      */
-    private function registerNote(): void
+    /**
+     * Сворачивание ранних ходов диалога (ChatFolder): когда контекст больше $at от лимита,
+     * старые ходы партией заменяются сводкой, пока не останется около $to. $keepTurns последних
+     * ходов (с текущим) не сворачиваются. $useLlm — итог сводки пишет модель (один запрос на партию),
+     * иначе в сводке только заметки и ход по номерам. $at <= 0 — выключено.
+     */
+    public function setFolding(float $at, float $to = 0.3, int $keepTurns = 2, bool $useLlm = true): static
+    {
+        $this->folder = $at > 0 ? new ChatFolder($at, $to, $keepTurns, $useLlm) : null;
+        $this->registerAgentTools();
+        return $this;
+    }
+
+    /** Обработчик сообщений о контексте: ($text) — например «свёрнуто #1–#40» */
+    public function onNotice(?callable $callback): static
+    {
+        $this->onNotice = $callback;
+        return $this;
+    }
+
+    public function archive(): ChatArchive
+    {
+        return $this->archive ??= new ChatArchive();
+    }
+
+    /**
+     * Инструменты самого агента: note (заметка), read_chat_message и search_chat (архив сообщений).
+     * Заметка живёт в аргументах её вызова в истории — их сжатие не трогает.
+     */
+    private function registerAgentTools(): void
     {
         if ($this->tools === null) {
             return;
         }
+        $this->tools->addHandler(
+            'agent.read_message',
+            fn (array $v): string => $this->readMessage((int) ($v['id'] ?? 0), (int) ($v['offset'] ?? 0)),
+            self::ARCHIVE_HINT,
+        );
+        $this->tools->addHandler(
+            'agent.search_chat',
+            fn (array $v): string => $this->searchChat((string) ($v['query'] ?? '')),
+            self::ARCHIVE_HINT,
+        );
         $hint = $this->compactChars > 0
             ? "Большие результаты инструментов (длиннее {$this->compactChars} символов) ты видишь только на "
                 . 'следующем шаге — потом они убираются из контекста. Поэтому, прочитав документацию или большой '
@@ -146,15 +200,18 @@ abstract class BaseAgent
      */
     public function ask(string $text, ?callable $onDelta = null): Response
     {
-        $mark = count($this->history);
-        $this->history[] = ['role' => 'user', 'content' => $text];
+        $markId = $this->push(['role' => 'user', 'content' => $text]);
         $this->compactedChars = 0;
 
         try {
             for ($step = 0; ; $step++) {
                 // Результаты, которые модель уже видела и на которые ответила, — из контекста
-                [$this->history, $removed] = ContextCompactor::compact($this->history, $this->compactChars);
+                [$this->history, $removed] = ContextCompactor::compact($this->history, $this->compactChars, $this->ids);
                 $this->compactedChars += $removed;
+                // Контекст всё равно велик — ранние ходы партией в сводку
+                if ($this->folder !== null && $this->contextUsed() > $this->folder->at() * $this->contextLimit()) {
+                    $this->fold();
+                }
 
                 // Лимит: шагов или контекста. Тогда последний запрос — без инструментов и с объяснением
                 $limit = null;
@@ -187,18 +244,119 @@ abstract class BaseAgent
                         $response = self::guardLimitAnswer($response, $limit);
                     }
                     // без tool_calls: инструменты не предлагались — значит и выполнять нечего
-                    $this->history[] = ['role' => 'assistant', 'content' => $response->content];
+                    $this->push(['role' => 'assistant', 'content' => $response->content]);
                     return $response;
                 }
 
-                $this->history[] = $response->toMessage();
+                $this->push($response->toMessage());
                 foreach ($response->toolCalls as $call) {
-                    $this->history[] = $this->runTool($call);
+                    $this->push($this->runTool($call));
                 }
             }
         } catch (\Throwable $e) {
-            array_splice($this->history, $mark); // неудачный вопрос из истории убираем целиком
+            $this->rollback($markId); // неудачный вопрос из истории убираем целиком
             throw $e;
+        }
+    }
+
+    /** Добавить сообщение в историю и архив; вернуть его номер */
+    private function push(array $message): int
+    {
+        $id = $this->archive()->add($message);
+        $this->history[] = $message;
+        $this->ids[] = $id;
+        return $id;
+    }
+
+    /** Убрать из истории и архива всё начиная с сообщения $fromId */
+    private function rollback(int $fromId): void
+    {
+        foreach ($this->ids as $i => $id) {
+            if ($id >= $fromId) {
+                array_splice($this->history, $i);
+                array_splice($this->ids, $i);
+                break;
+            }
+        }
+        $this->archive()->truncate($fromId);
+    }
+
+    /**
+     * Свернуть ранние ходы: партию с начала истории — в сводку (ChatFolder).
+     * Сворачиваем по ходу, пока оценка контекста не опустится до $to от лимита; последние ходы не трогаем.
+     */
+    private function fold(): void
+    {
+        $starts = ChatFolder::turnStarts($this->history);
+        $foldable = count($starts) - $this->folder->keepTurns();
+        if ($foldable <= 0) {
+            return;
+        }
+        $target = $this->folder->to() * $this->contextLimit();
+        $used = $this->contextUsed();
+        $cut = 0;
+        for ($t = 1; $t <= $foldable; $t++) {
+            $cut = $starts[$t];
+            $removed = self::chars(array_slice($this->history, 0, $cut), []) / $this->charsPerToken;
+            if ($used - $removed <= $target) {
+                break;
+            }
+        }
+        if ($cut <= 0) {
+            return;
+        }
+
+        $batch = array_slice($this->history, 0, $cut);
+        $batchIds = array_slice($this->ids, 0, $cut);
+        $summarize = $this->folder->useLlm()
+            ? fn (string $prompt): string => $this->client->chat([['role' => 'user', 'content' => $prompt]], $this->options)->content
+            : null;
+        $error = $this->folder->absorb($batch, $batchIds, $this->archive(), $summarize);
+
+        $this->history = array_slice($this->history, $cut);
+        $this->ids = array_slice($this->ids, $cut);
+        $this->notice(sprintf(
+            'свёрнуто #%d–#%d (%d сообщ.) в сводку; контекст ~%d → ~%d ток.',
+            $batchIds[0], end($batchIds), count($batchIds), $used, $this->contextUsed(),
+        ));
+        if ($error !== null) {
+            $this->notice('итог сводки моделью не составлен (' . mb_substr($error, 0, 200) . ') — в сводке только заметки и ход');
+        }
+    }
+
+    private function readMessage(int $id, int $offset): string
+    {
+        $text = $this->archive()->render($id);
+        if ($text === null) {
+            throw new \LocAI\Tools\ToolFailure("Сообщения #{$id} нет. Номера видны в сводке и пометках; поиск — search_chat");
+        }
+        $total = mb_strlen($text);
+        $offset = max(0, $offset);
+        $chunk = mb_substr($text, $offset, self::READ_CHUNK);
+        $end = $offset + mb_strlen($chunk);
+        if ($end < $total) {
+            $chunk .= "\n\n[ещё " . ($total - $end) . " симв.: read_chat_message(id={$id}, offset={$end})]";
+        }
+        return $chunk;
+    }
+
+    private function searchChat(string $query): string
+    {
+        $hits = $this->archive()->search($query);
+        if ($hits === []) {
+            return "Ничего не найдено по «{$query}» (поиск подстроки без учёта регистра).";
+        }
+        $lines = [];
+        foreach ($hits as $id => $snippet) {
+            $lines[] = "#{$id}: {$snippet}";
+        }
+        return implode("\n", $lines) . "\n\nПолный текст — read_chat_message(id).";
+    }
+
+    private function notice(string $text): void
+    {
+        if ($this->onNotice !== null) {
+            ($this->onNotice)($text);
         }
     }
 
@@ -261,8 +419,10 @@ abstract class BaseAgent
                 $system .= "\n" . $hints;
             }
         }
+        $summary = $this->folder?->message();
         return [
             ['role' => 'system', 'content' => $system],
+            ...($summary !== null ? [$summary] : []),
             ...$this->history,
         ];
     }
@@ -307,5 +467,8 @@ abstract class BaseAgent
     public function reset(): void
     {
         $this->history = [];
+        $this->ids = [];
+        $this->archive()->clear();
+        $this->folder?->reset();
     }
 }

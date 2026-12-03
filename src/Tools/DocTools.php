@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace LocAI\Tools;
 
+use LocAI\Support\Markdown;
+
 /**
  * Чтение документации по частям: doc.outline — оглавление .md-файла, doc.section — один раздел.
  *
@@ -65,51 +67,18 @@ final class DocTools
         }
 
         if ($line !== null) {
-            // Раздел, начинающийся на этой строке, иначе самый вложенный, который её содержит
-            $found = null;
-            foreach ($sections as $s) {
-                if ($s['start'] === $line) {
-                    $found = $s;
-                    break;
-                }
-                if ($s['start'] <= $line && $line <= $s['end']) {
-                    $found = $s;
-                }
-            }
+            $found = Markdown::atLine($sections, $line);
             if ($found === null) {
                 throw new ToolFailure("Строка {$line} не попадает ни в один раздел {$path} (строк: " . count($lines) . ')');
             }
         } elseif ($heading !== null && trim($heading) !== '') {
-            $found = self::byHeading($sections, $heading, $path);
+            $found = Markdown::find($sections, $heading, $path);
         } else {
             throw new ToolFailure('Укажи heading (текст заголовка) или line (номер строки из doc_outline)');
         }
 
         $text = implode("\n", array_slice($lines, $found['start'] - 1, $found['end'] - $found['start'] + 1));
         return "{$path} L{$found['start']}-{$found['end']}:\n" . rtrim($text);
-    }
-
-    private static function byHeading(array $sections, string $heading, string $path): array
-    {
-        $norm = static fn (string $s): string => mb_strtolower(trim(preg_replace('/\s+/u', ' ', ltrim($s, "# \t")) ?? $s));
-        $want = $norm($heading);
-
-        $exact = array_values(array_filter($sections, static fn ($s) => $norm($s['title']) === $want));
-        if (count($exact) >= 1) {
-            return $exact[0];
-        }
-        $partial = array_values(array_filter($sections, static fn ($s) => str_contains($norm($s['title']), $want)));
-        if (count($partial) === 1) {
-            return $partial[0];
-        }
-        $list = static fn (array $ss): string => implode('; ', array_map(
-            static fn ($s) => "L{$s['start']} {$s['title']}",
-            array_slice($ss, 0, 30),
-        ));
-        if ($partial !== []) {
-            throw new ToolFailure("Подходит несколько разделов — уточни heading или укажи line: " . $list($partial));
-        }
-        throw new ToolFailure("Раздела «{$heading}» в {$path} нет. Разделы: " . $list($sections));
     }
 
     /**
@@ -124,32 +93,8 @@ final class DocTools
         if ((int) filesize($full) > self::MAX_FILE_BYTES) {
             throw new ToolFailure("{$path} слишком большой для разбора — используй search");
         }
-        $content = mb_scrub((string) file_get_contents($full), 'UTF-8');
-        $lines = explode("\n", str_replace("\r\n", "\n", $content));
-
-        $sections = [];
-        $fence = null;
-        foreach ($lines as $i => $l) {
-            if (preg_match('/^\s{0,3}(```|~~~)/', $l, $m)) {
-                $fence = $fence === null ? $m[1] : ($fence === $m[1] ? null : $fence);
-                continue;
-            }
-            if ($fence === null && preg_match('/^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/u', $l, $m)) {
-                $sections[] = ['level' => strlen($m[1]), 'title' => $m[2], 'start' => $i + 1, 'end' => count($lines), 'chars' => 0];
-            }
-        }
-        // Конец раздела — строка перед следующим заголовком того же или более высокого уровня
-        foreach ($sections as $k => $s) {
-            for ($j = $k + 1; $j < count($sections); $j++) {
-                if ($sections[$j]['level'] <= $s['level']) {
-                    $sections[$k]['end'] = $sections[$j]['start'] - 1;
-                    break;
-                }
-            }
-            $slice = array_slice($lines, $s['start'] - 1, $sections[$k]['end'] - $s['start'] + 1);
-            $sections[$k]['chars'] = mb_strlen(implode("\n", $slice));
-        }
-        return [$lines, $sections];
+        $lines = Markdown::lines((string) file_get_contents($full));
+        return [$lines, Markdown::sections($lines)];
     }
 
     private static function size(int $chars): string

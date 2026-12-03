@@ -32,6 +32,7 @@ use LocAI\Llm\Response;
 use LocAI\Sandbox\SandboxManager;
 use LocAI\Testing\TestRunner;
 use LocAI\Tools\DocTools;
+use LocAI\Tools\MemoryTools;
 use LocAI\Tools\PandocTools;
 use LocAI\Tools\SandboxTools;
 use LocAI\Tools\ToolRegistry;
@@ -128,6 +129,8 @@ try {
         $root = is_string($flags['root'] ?? null) ? $flags['root'] : $config['tools_root'];
         $runner = new ToolRunner($registry, $root, $config['tool_timeout']);
         (new DocTools($runner->root()))->register($runner);
+        (new MemoryTools($runner->root(), (array) $config['memory_edit_files'], $config['memory_file'], (int) $config['memory_max_bytes']))
+            ->register($runner);
 
         // Конвертация документов: одноразовый контейнер (или pandoc хоста); без образа инструмент не предлагается.
         // От --no-sandbox не зависит: это не песочница модели.

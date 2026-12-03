@@ -371,6 +371,40 @@
                 }
             },
             "max_output_chars": 4000
+        },
+        {
+            "name": "memory_update",
+            "description": "Изменить раздел MEMORY.md (память проекта), ISSUE.md (задачи и замечания) или JOURNAL.md (журнал): заменить тело раздела, дописать в конец или начало, создать новый раздел. Правки памяти действуют со следующего сеанса.",
+            "disabled": 0,
+            "handler": "memory.update",
+            "params": {
+                "file": {
+                    "type": "string",
+                    "description": "Файл: MEMORY.md, ISSUE.md или JOURNAL.md (по умолчанию MEMORY.md)",
+                    "required": false
+                },
+                "mode": {
+                    "type": "string",
+                    "description": "replace — заменить текст раздела (заголовок остаётся); append — дописать в конец раздела; prepend — сразу после заголовка (свежие записи JOURNAL); create — новый раздел: content с заголовком, вставка перед heading или в конец файла",
+                    "required": true
+                },
+                "heading": {
+                    "type": "string",
+                    "description": "Заголовок раздела (полностью или часть); для create — перед каким разделом вставить (пусто — в конец)",
+                    "required": false
+                },
+                "line": {
+                    "type": "integer",
+                    "description": "Номер строки заголовка из doc_outline (вместо heading)",
+                    "required": false
+                },
+                "content": {
+                    "type": "string",
+                    "description": "Новый текст (Markdown). Для replace/append/prepend — без заголовка раздела; подразделы — уровнем ниже",
+                    "required": true
+                }
+            },
+            "max_output_chars": 2000
         }
     ]
 }

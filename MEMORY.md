@@ -1,10 +1,10 @@
 # MEMORY.md — project self-documentation (restore context fast)
 
-> Read after a long break: map, constants, security invariants, improvement queue.
+> Read after a long break: map, constants, security invariants. Open issues → `ISSUE.md`.
 > Everything else lives in **`README.md`** (detailed, Russian): Состав · Проверка · Команды диалога ·
 > Модели · Инструменты · Свой агент · Память проекта · Заметки · Песочница в Docker · Тесты агента.
-> After edits: append a line to `JOURNAL.md` (history lives there, not in this file) and return
-> the updated files to the project via `sandbox_export`.
+> After edits: `memory_update` — a line in `JOURNAL.md` (history), findings in `ISSUE.md`, and this file
+> only if the map/constants/invariants changed. Code goes back to the project via `sandbox_export`.
 
 ## 1. What this is
 
@@ -32,7 +32,9 @@ Deps: **PHP 8.1+** + **`curl`** only — no `composer.json`, custom autoloader; 
 | `src/Agent/ChatArchive.php` | session archive: every history message by stable id `#N` (`add`/`get`/`truncate`/`render`/`search`); originals survive compaction and folding |
 | `src/Agent/ChatFolder.php` | folding old turns into the summary message (`absorb()`, `message()`, `SUMMARIZE_PROMPT`, `MARKER`, limits); index lines `#id …` + notes + LLM summary |
 | `src/Agent/ContextCompactor.php` | history compaction: seen tool results > `compact_tool_chars` → stub; long args of executed calls → stub; `note` args kept |
-| `src/Tools/DocTools.php` | `doc.outline` / `doc.section` handlers: read `.md` by sections (headings in code fences ignored) |
+| `src/Tools/DocTools.php` | `doc.outline` / `doc.section` handlers: read `.md` by sections |
+| `src/Tools/MemoryTools.php` | `memory.update`: edit one section of `memory_edit_files` (MEMORY/ISSUE/JOURNAL) — replace/append/prepend/create, size limit, atomic write |
+| `src/Support/Markdown.php` | shared `.md` parsing: `sections()` (headings in code fences ignored), `find()`, `atLine()` |
 | `src/Tools/PandocTools.php` | `pandoc.convert` handler: `.md` → pdf/html in a one-shot `docker run --rm` of the sandbox image (`mode` docker; `host` = PATH, no isolation); `dockerRun()` (flags), `exec()`, `convertOne()` (/out temp dir → tmp+rename), `sandboxOptions()`, `FORMATS` whitelist, `check()`, `available()` |
 | `src/Cli/PandocCommand.php` | `pandoc check` — mode, docker, image, pandoc/engine versions inside the image (or host), css, formats |
 | `storage/pandoc.css` | styles the tool passes to pandoc via `--css` (only from `config.php`, never from the model) |
@@ -81,7 +83,7 @@ Errors: `ToolFailure` → text into history for the model; `LlmException`/`Sandb
     (`ChatFolder`: `INDEX_MAX_LINES` 60, `NOTES_MAX_CHARS` 3000, `SUMMARY_MAX_CHARS` 2500, `TRANSCRIPT_MAX_CHARS` 16000;
     `BaseAgent::READ_CHUNK` 6000)
   · `compact_tool_chars` 2000 (`BaseAgent` default 2000, 0 = off; `ContextCompactor::ARG_MAX_CHARS` 300) · `allowed_commands`
-  `rg cat head tail wc ls file` (read-only) · `memory_file` `MEMORY.md`, `memory_max_bytes` 32768 (0 = off)
+  `rg cat head tail wc ls file` (read-only) · `memory_file` `MEMORY.md`, `memory_max_bytes` 32768 (0 = off; also the `memory_update` cap for MEMORY.md, other files 256 KiB) · `memory_edit_files` MEMORY.md ISSUE.md JOURNAL.md
   · `tools_root` = `LOCAI_TOOLS_ROOT`|`getcwd()`, `--root` overrides.
 - `BaseAgent`: `TOOL_RESERVE_TOKENS` 2000 · `charsPerToken` 3.0, calibrated 1.5…6.0 by `usage.prompt_tokens`
   · `LIMIT_NOTES` = "tools are closed" text for `steps`/`context` limits.
@@ -103,7 +105,7 @@ Errors: `ToolFailure` → text into history for the model; `LlmException`/`Sandb
   (127.0.0.1:8081, `qwen3.8-flash-next-iq3_xxs`, selected), `ollama` (127.0.0.1:11434, qwen3:8b), `openai`
   (`OPENAI_API_KEY`).
 - Tools active by default: `search`, `read_file`, `head_file`, `tail_file`, `count_lines`, `list_dir`,
-  `file_type`, `doc_outline`, `doc_section`, `note`, `read_chat_message`, `search_chat`, `pandoc_convert`, `sandbox_start|exec|stop|put_file|run|export`. `handler` tools are visible only if registered
+  `file_type`, `doc_outline`, `doc_section`, `note`, `read_chat_message`, `search_chat`, `memory_update`, `pandoc_convert`, `sandbox_start|exec|stop|put_file|run|export`. `handler` tools are visible only if registered
   (`ToolRunner::names()`); edit their description/enable state via `tools`, never the command.
 
 ## 5. Invariants (do not break when editing)
@@ -137,7 +139,8 @@ Errors: `ToolFailure` → text into history for the model; `LlmException`/`Sandb
   `list`/`stop` work from any process. `owner` = agent pid → `cleanup()` drops orphans (checks
   `/proc/<pid>/cmdline` for `php`); `owner = 0` (started via `sandbox start`) is never touched automatically.
 - The model sees only its own session sandboxes (`SandboxTools::$started`); `id` may be omitted when there is one.
-- `sandbox_export` is the only way to change project files: no deletions, no symlinks, no `..`/absolute paths,
+- `sandbox_export` is the only way to change project **code** (direct writes exist only for `pandoc_convert` results
+  and `memory_update` on `memory_edit_files`): no deletions, no symlinks, no `..`/absolute paths,
   limits checked before the first write, atomic writes (`<target>.locai-<hex>.tmp` + `rename`), permissions of
   an existing file preserved, identical files not rewritten. Files unreadable by uid 1000 → `copyWarnings` in
   the log and in the model's answer.
@@ -154,7 +157,7 @@ Errors: `ToolFailure` → text into history for the model; `LlmException`/`Sandb
 ```bash
 for f in $(find src bin -name '*.php'); do php -l "$f" >/dev/null || echo "SYNTAX $f"; done   # always
 php -l bootstrap.php config.php bin/chat.php
-make offline   # php test/{project_memory,sandbox_network,context_compaction}.php — no model, no Docker
+make offline   # test/*.php — no model, no Docker
 make tools | make llm | make sandbox          # quick, no network (or: php bin/chat.php tools list | llm | sandbox list)
 php bin/chat.php --no-sandbox --no-tools hi                      # [memory] line + system prompt build
 php bin/chat.php test chat_basic                                 # live model; sandbox_fib: model + Docker
@@ -164,30 +167,10 @@ php bin/chat.php test chat_basic                                 # live model; s
 `bin/chat.php test` runs 10 agent tests from `storage/tests.json` (5 have `requires: ["sandbox"]` → SKIP
 without Docker); format in README §Тесты агента; report `storage/test-results/<Ymd-His-ms>.json`, exit 1 on failure.
 
-## 8. Improvement queue
+## 8. Open issues
 
-Blockers/bugs: none open. **B1 (fixed 2026-12-02)** — sandbox networks: allowed modes come from `docker.json`
-(validated at startup), compose always sets `network_mode`, tool/parameter descriptions are generated from the
-profile (see §6).
-
-- **B2. Offline code tests (started).** Done: `test/project_memory.php`, `test/sandbox_network.php` (docker.json
-  validation, `network_mode` in compose, no `privileged`/`cap_add`/`devices`, honesty of the `sandbox_start`
-  description, stability of `apiTools()`; uses its own profile, not the working `docker.json`),
-  `test/context_compaction.php` (compactor rules, `DocTools`, `note`). To add: `ProjectExporter` path/symlink rejection,
-  `ToolRegistry::validate()`, `ToolRunner::resolvePath()/truncate()`, `ModelRegistry::apply()` with env
-  overrides, `Client::consumeChunk()` on fixed chunks.
-- ~~B3. History is never compacted~~ — **done 2026-12-03**: `ContextCompactor` + `note` + `doc_outline/section`.
-  ~~Fold old user/assistant turns~~ — **done 2026-12-03**: `ChatArchive` + `ChatFolder`, `read_chat_message`/`search_chat`.
-  Later: persist the archive (JSONL) across sessions; embedding RAG over it only if substring search is not enough.
-- **B4. No `composer.json`/PSR-4** (custom autoloader) — hurts IDEs/third-party tests; can be added without
-  changing runtime.
-- ~~B5. `storage/config.json` non-atomic~~ — **done 2026-12-03** (tmp + rename in `ModelRegistry::select()`).
-- **B6. No `llm add`** — a model is added only by editing `llm.json` by hand.
-- **B7. Leftover export temp files**: a crash between `file_put_contents` and `rename` can leave
-  `*.locai-*.tmp` in the project — clean at startup and/or add to `.gitignore`.
-- **B8. `max_tokens` vs `max_completion_tokens`**: `Client::payload` defaults use `max_tokens`; new OpenAI
-  models need `max_completion_tokens` (today only via `options` in `llm.json`).
-- **B9. No `LICENSE`**; no MEMORY-style description of tool/agent extensibility (README §Свой агент is short).
+Not here: the queue of bugs/ideas lives in **`ISSUE.md`** (not in the system prompt). Read it with
+`doc_outline`/`doc_section` when choosing what to do; add findings there with `memory_update file=ISSUE.md`.
 
 ## 9. History
 

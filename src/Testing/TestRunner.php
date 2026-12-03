@@ -8,6 +8,7 @@ use LocAI\Agent\ChatAgent;
 use LocAI\Llm\Client;
 use LocAI\Sandbox\SandboxManager;
 use LocAI\Tools\DocTools;
+use LocAI\Tools\MemoryTools;
 use LocAI\Tools\SandboxTools;
 use LocAI\Tools\ToolRegistry;
 use LocAI\Tools\ToolRunner;
@@ -129,6 +130,9 @@ final class TestRunner
     {
         $runner = new ToolRunner($this->registry, $root, $this->config['tool_timeout']);
         (new DocTools($runner->root()))->register($runner);
+        (new MemoryTools($runner->root(), (array) ($this->config['memory_edit_files'] ?? []),
+            (string) ($this->config['memory_file'] ?? 'MEMORY.md'), (int) ($this->config['memory_max_bytes'] ?? 32768)))
+            ->register($runner);
         if (is_file($this->config['docker_file'])) {
             $this->sandbox = new SandboxTools(
                 new SandboxManager($this->config['docker_file'], $this->baseDir, $this->config['sandbox_dir']),

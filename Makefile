@@ -128,7 +128,7 @@ test-chat: ## один тест: make test-chat NAME=chat_basic
 	$(CHAT) test $(NAME)
 
 offline: ## офлайн-тесты кода (без модели и Docker)
-	php test/project_memory.php && php test/sandbox_network.php && php test/context_compaction.php && php test/chat_folding.php && php test/pandoc_tool.php && php test/pandoc_docker.php
+	php test/project_memory.php && php test/sandbox_network.php && php test/context_compaction.php && php test/chat_folding.php && php test/pandoc_tool.php && php test/pandoc_docker.php && php test/memory_tool.php
 
 lint: ## проверка синтаксиса PHP (php -l по src, bin, test, конфигам)
 	@fail=0; \
@@ -143,17 +143,20 @@ all: lint offline test ## lint + офлайн-тесты + тесты агент
 
 # --- служебное ------------------------------------------------------------------
 .PHONY: clean help _targets pack
-# Архив для Claude: всё без .git и runtime, внутри REVISION (коммит, ветка, незакоммиченные файлы).
+# Архив для Claude: всё без .git и runtime, внутри REVISION (коммит, его дата, ветка, время упаковки,
+# незакоммиченные файлы). Дата и время в имени — чтобы архивы шли по порядку.
 # REVISION живёт только в архиве: создаётся перед упаковкой и сразу удаляется.
-pack: ## архив проекта для Claude: ../<папка>-<коммит>.tgz без .git (OUT=папка)
+pack: ## архив проекта для Claude: ../<папка>-<дата>-<время>-<коммит>.tgz без .git (OUT=папка)
 	@name=$$(basename "$$PWD"); \
 	rev=$$(git rev-parse --short HEAD 2>/dev/null || echo nogit); \
+	stamp=$$(date '+%Y%m%d-%H%M'); \
 	{ echo "commit: $$(git rev-parse HEAD 2>/dev/null || echo unknown)"; \
 	  echo "branch: $$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"; \
-	  echo "date:   $$(date '+%Y-%m-%d %H:%M:%S %z')"; \
+	  echo "commit date: $$(git log -1 --format=%ci 2>/dev/null || echo unknown)"; \
+	  echo "packed: $$(date '+%Y-%m-%d %H:%M:%S %z')"; \
 	  echo "uncommitted (git status --porcelain):"; \
 	  git status --porcelain 2>/dev/null | grep -v ' REVISION$$' || true; } > REVISION; \
-	out="$(OUT)/$$name-$$rev.tgz"; \
+	out="$(OUT)/$$name-$$stamp-$$rev.tgz"; \
 	tar czf "$$out" -C .. \
 	    --exclude=.git --exclude=.idea --exclude=vendor --exclude=node_modules \
 	    --exclude=.env --exclude='*.tgz' \

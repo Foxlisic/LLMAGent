@@ -10,6 +10,18 @@
 
 ## 2026-12-03
 
+- **`memory_update` + ISSUE.md (step16).** Новый `src/Tools/MemoryTools.php` (обработчик `memory.update`): правка
+  одного раздела `MEMORY.md` / `ISSUE.md` / `JOURNAL.md` (`memory_edit_files` в `config.php`) — `replace`, `append`,
+  `prepend`, `create` (в конец или перед разделом); заголовок уровня раздела в тексте отклоняется, повтор
+  заголовка раздела убирается; лимит `memory_max_bytes` для памяти и 256 КБ для остальных; не симлинки; tmp +
+  rename. Память меняется со следующего сеанса (системный промпт в сеансе постоянен). Разбор Markdown вынесен в
+  `src/Support/Markdown.php` (общий с `DocTools`). Очередь улучшений из `MEMORY.md` §8 перенесена в `ISSUE.md`
+  (только открытые пункты + замечания ревью B10–B14), в памяти — ссылка; шапка/подвал блока памяти
+  (`ProjectMemory`) отправляют находки в ISSUE.md, историю — в JOURNAL.md через `memory_update`.
+  `make pack`: дата и время в имени архива (`ask-20261203-2014-<коммит>.tgz`), в `REVISION` — дата коммита и
+  время упаковки. Проверено: `test/memory_tool.php` (новый), `make offline` (7 тестов), `make pack` во временном
+  git-репозитории.
+
 - **`make pack` (step15).** Архив проекта для работы с Claude через tgz: `../<папка>-<короткий коммит>.tgz`
   (`OUT=папка`), без `.git`, `.idea`, `vendor`, `node_modules`, `.env`, `*.tgz`, `storage/sandboxes`,
   `storage/test-results`; внутри `REVISION` — полный коммит, ветка, дата и `git status --porcelain`

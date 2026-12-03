@@ -1,0 +1,40 @@
+# ISSUE.md — задачи, замечания, идеи
+
+Очередь того, что ещё не сделано. **Не входит в системный промпт** (в отличие от `MEMORY.md`): читай
+`doc_outline ISSUE.md` / `doc_section`, когда выбираешь, что делать, или нашёл проблему.
+
+Правила записи (инструмент `memory_update file=ISSUE.md`):
+- новая запись — `append` в раздел «Open»: `- **ID. Коротко.** Что не так / что сделать, где в коде (файл, функция).`
+  ID — следующий свободный номер `B<N>`; одна запись — одна проблема, 1–3 строки;
+- сделано — убери запись из «Open» (`replace` раздела), а в `JOURNAL.md` допиши, что и как проверено;
+- решили не делать — перенеси в «Rejected» с причиной в одну строку.
+
+## Open
+
+- **B2. Офлайн-тесты кода (частично).** Есть: `project_memory`, `sandbox_network`, `context_compaction`,
+  `chat_folding`, `pandoc_tool`, `pandoc_docker`, `memory_tool`. Добавить: `ProjectExporter` (пути/симлинки),
+  `ToolRegistry::validate()`, `ToolRunner::resolvePath()/truncate()`, `ModelRegistry::apply()` с env,
+  `Client::consumeChunk()` на заготовленных чанках.
+- **B4. Нет `composer.json`/PSR-4** (свой автозагрузчик) — мешает IDE и сторонним тестам; добавить без
+  изменения рантайма.
+- **B6. Нет `llm add`** — модель добавляется только правкой `llm.json` руками.
+- **B7. Остатки `*.locai-*.tmp`** после падения между записью и `rename` (`ProjectExporter`, `PandocTools`,
+  `MemoryTools`) — чистить при старте и/или добавить в `.gitignore`.
+- **B8. `max_tokens` vs `max_completion_tokens`**: `Client::payload` по умолчанию шлёт `max_tokens`; новым
+  моделям OpenAI нужен `max_completion_tokens` (сейчас только через `options` в `llm.json`).
+- **B9. Нет `LICENSE`**; README §Свой агент коротко описывает расширение инструментами/агентами.
+- **B10. Пароль прокси виден**: `user:pass` из строки прокси попадает в текст ошибок curl и в `llm list`
+  (`Client`, `LlmCommand`) — маскировать как `user:***`.
+- **B11. JOURNAL расходится с кодом**: запись про SOCKS5 говорит о `CURLOPT_PROXYUSERPWD`, а логин/пароль
+  передаются внутри `CURLOPT_PROXY`. Опечатка в комментарии `Client.php` («проксиremote»).
+- **B12. `ProjectMemory::load()` не проверяет символьную ссылку** — `MEMORY.md` может указывать за пределы
+  проекта (`is_link()` → не подгружать).
+- **B13. Архив диалога только в памяти процесса** (`ChatArchive`): после перезапуска `read_chat_message` не
+  видит прошлых сеансов. Если понадобится — JSONL в `storage/`; RAG по эмбеддингам — только если поиска
+  подстрокой не хватит.
+- **B14. pandoc: контейнер на каждый файл** (~0.5–1 с холодного старта). Если на пачках заметно — один
+  `docker run` на вызов инструмента.
+
+## Rejected
+
+(пусто)

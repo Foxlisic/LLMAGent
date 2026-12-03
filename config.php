@@ -46,7 +46,7 @@ return [
     'memory_file'      => 'MEMORY.md',
     'memory_max_bytes' => 32768,   // байт в системном промпте; 0 — не подгружать память
     // Что модель может править инструментом memory_update (только в корне проекта)
-    'memory_edit_files' => ['MEMORY.md', 'ISSUE.md', 'JOURNAL.md'],
+    'memory_edit_files' => ['MEMORY.md', 'ISSUE.md', 'JOURNAL.md', 'INTERNALS.md'],
 
     // Песочницы в Docker: правила — в storage/docker.json, compose-файлы запущенных — в sandbox_dir
     'docker_file'      => __DIR__ . '/storage/docker.json',

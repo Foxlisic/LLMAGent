@@ -8,7 +8,7 @@ use LocAI\Support\Markdown;
 
 /**
  * memory.update — правка служебных .md проекта по разделам: MEMORY.md (память), ISSUE.md (очередь
- * задач и замечаний), JOURNAL.md (журнал). Список файлов — config.php → memory_edit_files.
+ * задач и замечаний), JOURNAL.md (журнал), INTERNALS.md (подробности для правок кода). Список файлов — config.php → memory_edit_files.
  *
  * Это единственное место, где модель пишет в проект напрямую, без песочницы (кроме pandoc_convert):
  *  - только файлы из списка, только в корне проекта, не символьные ссылки;
@@ -23,8 +23,9 @@ use LocAI\Support\Markdown;
 final class MemoryTools
 {
     private const HINT = 'Память проекта (MEMORY.md) — только актуальное и важное для каждой задачи: карта, '
-        . 'константы, инварианты. Меняй её memory_update по разделам, коротко; найденные проблемы и идеи — '
-        . 'в ISSUE.md, запись о сделанном — в JOURNAL.md (тоже memory_update). Сначала doc_outline файла.';
+        . 'ключевые лимиты, инварианты. Меняй её memory_update по разделам, коротко; подробности — в INTERNALS.md, '
+        . 'найденные проблемы и идеи — в ISSUE.md, запись о сделанном — в JOURNAL.md (тоже memory_update). '
+        . 'Сначала doc_outline файла.';
 
     public const MODES = ['replace', 'append', 'prepend', 'create'];
 
@@ -41,7 +42,7 @@ final class MemoryTools
      */
     public function __construct(
         string $root,
-        array $files = ['MEMORY.md', 'ISSUE.md', 'JOURNAL.md'],
+        array $files = ['MEMORY.md', 'ISSUE.md', 'JOURNAL.md', 'INTERNALS.md'],
         private string $memoryFile = 'MEMORY.md',
         private int $memoryMaxBytes = 32768,
     ) {

@@ -374,13 +374,13 @@
         },
         {
             "name": "memory_update",
-            "description": "Изменить раздел MEMORY.md (память проекта), ISSUE.md (задачи и замечания) или JOURNAL.md (журнал): заменить тело раздела, дописать в конец или начало, создать новый раздел. Правки памяти действуют со следующего сеанса.",
+            "description": "Изменить раздел MEMORY.md (память проекта), ISSUE.md (задачи и замечания), JOURNAL.md (журнал) или INTERNALS.md (подробности для правок кода): заменить тело раздела, дописать в конец или начало, создать новый раздел. Правки памяти действуют со следующего сеанса.",
             "disabled": 0,
             "handler": "memory.update",
             "params": {
                 "file": {
                     "type": "string",
-                    "description": "Файл: MEMORY.md, ISSUE.md или JOURNAL.md (по умолчанию MEMORY.md)",
+                    "description": "Файл: MEMORY.md, ISSUE.md, JOURNAL.md или INTERNALS.md (по умолчанию MEMORY.md)",
                     "required": false
                 },
                 "mode": {

@@ -10,6 +10,13 @@
 
 ## 2026-12-03
 
+- **MEMORY.md сокращён (step17): 16.8 → 5.8 КБ.** Подробности — в новый `INTERNALS.md` (не в промпте): все
+  константы и лимиты, факты о песочнице (compose, метки, экспорт, сети), pandoc, полный список проверок. Карта
+  файлов ужата (группы, без мелких классов и счётчика строк), поток и инварианты сжаты без потери смысла
+  (12 → 7 пунктов), устаревшее «`network_allowed` ещё `["none"]`» убрано. `INTERNALS.md` добавлен в
+  `memory_edit_files`; шапка блока памяти (`ProjectMemory::HEADER`) перечисляет README/INTERNALS/ISSUE/JOURNAL
+  и когда их читать. Проверено: `make offline`.
+
 - **`memory_update` + ISSUE.md (step16).** Новый `src/Tools/MemoryTools.php` (обработчик `memory.update`): правка
   одного раздела `MEMORY.md` / `ISSUE.md` / `JOURNAL.md` (`memory_edit_files` в `config.php`) — `replace`, `append`,
   `prepend`, `create` (в конец или перед разделом); заголовок уровня раздела в тексте отклоняется, повтор

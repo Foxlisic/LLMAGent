@@ -50,15 +50,30 @@
 npm ci                          # или make node-install
 npm run check                   # проверка типов + тесты spec/ (без модели и Docker); make node-check
 node cli/locai.js llm           # модели из storage/llm.json (те же файлы, что у PHP)
+node cli/locai.js config        # настройки: значение, откуда взято, пояснение
+node cli/locai.js tools list    # инструменты (add | edit | remove | enable | disable — как в PHP)
 node cli/locai.js "вопрос"      # один вопрос; без аргументов — диалог; make node-chat
 ```
 
-Сейчас перенесено (шаг 1): `lib/llm/` — клиент OpenAI-совместимого API (поток SSE, склейка tool_calls,
-`reasoning_content`, серверы без потока, SOCKS5 с логином, отмена через `AbortSignal` — будущая кнопка
-«Стоп»), реестр моделей, ответ; `config.js` (те же ключи, что `config.php`); CLI: `llm [use NAME]`,
-`--models`, вопрос, диалог без инструментов (`/help`, `/reset`, `/exit`; Ctrl+C во время ответа прерывает
-ответ). Остальное (`tools`, `sandbox`, `test`, `pandoc`, инструменты и память в диалоге) — пока
-`php bin/chat.php`.
+**Настройки Node-версии — в `storage/config.json`** (а не в коде): таймауты, контекст, прокси, сжатие и
+сворачивание, разрешённые программы, память, pandoc (`pandoc_*`). Схема — тип, значение по умолчанию и
+пояснение каждой настройки — в `config.js` (`SETTINGS`); нет ключа в файле — берётся значение по
+умолчанию, неизвестный ключ или неверный тип — ошибка при старте со списком всех проблем. Там же поле
+`"model"` — выбранная модель (`llm use NAME`). PHP-версия по-прежнему читает свой `config.php` и из
+`config.json` берёт только `"model"`; пока она жива, меняйте значения в обоих местах.
+
+Подробно о каждом шаге переноса и улучшений — в `doc/` (`doc/README.md` — оглавление).
+
+Сейчас перенесено:
+- шаг 1 — `lib/llm/`: клиент OpenAI-совместимого API (поток SSE, склейка tool_calls, `reasoning_content`,
+  серверы без потока, SOCKS5 с логином, отмена через `AbortSignal` — будущая кнопка «Стоп»), реестр моделей,
+  ответ; CLI: `llm [use NAME]`, `--models`, вопрос, диалог без инструментов (`/help`, `/reset`, `/exit`;
+  Ctrl+C во время ответа прерывает ответ);
+- шаг 2 — настройки в `storage/config.json` + `config`; `lib/tools/`: реестр `tool.json`, запуск
+  инструментов (без shell, пути внутри корня, лимиты, обрезка), команда `tools`; `lib/support/process.js`;
+  тесты сверки с PHP (`spec/parity.test.js`: описания инструментов и ответы на вызовы совпадают).
+
+Пока только `php bin/chat.php`: инструменты и память в диалоге, `sandbox`, `test`, `pandoc`.
 
 Отличия от PHP: пароль прокси нигде не показывается (`user:***`), `stream()`/`chat()` принимают
 `{signal}` для отмены.

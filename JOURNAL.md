@@ -7,8 +7,14 @@
 
 Правило: после любой правки файлов проекта — запись в раздел текущей даты через `memory_update`
 (`file=JOURNAL.md`, `mode=prepend`; нет раздела даты — `mode=create` перед последней датой).
+Запись короткая; подробности шага (что, зачем, решения, проверка) — отдельным файлом в `doc/stepNN-….md`.
 
 ## 2026-12-04
+
+- **Перенос на Node.js, шаг 2 (step20).** Настройки Node-версии — в `storage/config.json` (схема и пояснения —
+  `config.js`, команда `config`); `lib/tools/` (реестр `tool.json`, запуск инструментов), `lib/support/process.js`,
+  команда `tools`; сверка с PHP (`spec/parity.test.js`); папка `doc/` — подробный журнал шагов.
+  Проверено: `npm run check` (tsc + 83 теста), `make offline`. Подробно: `doc/step20-node-tools.md`.
 
 - **Перенос на Node.js, шаг 1 (step19).** Решение: агент переезжает на Node 22 (ES-модули, JSDoc + `tsc`
   без сборки), одно ядро `lib/` для CLI и GUI (Electron). `package.json` (зависимость `socks-proxy-agent`;

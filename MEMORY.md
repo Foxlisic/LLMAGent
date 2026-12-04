@@ -3,7 +3,7 @@
 > Always in the system prompt, so only what every task needs: map, flow, key limits, invariants.
 > Read on demand (`doc_outline` → `doc_section`): **`README.md`** (user guide, Russian) · **`INTERNALS.md`**
 > (all constants, sandbox and pandoc details, full verify list) · **`ISSUE.md`** (open bugs/ideas) ·
-> **`JOURNAL.md`** (history, newest first).
+> **`JOURNAL.md`** (history, newest first) · **`doc/`** (one detailed file per step: what, why, how verified).
 > Before working on the code: check `ISSUE.md` § Open for this task or a related problem.
 > After edits: `memory_update` — a line in `JOURNAL.md`, findings in `ISSUE.md`, this file only if the map,
 > flow, key limits or invariants changed. Code goes back to the project via `sandbox_export`.

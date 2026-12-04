@@ -97,3 +97,13 @@ Rules for porting PHP → Node (plan: `ISSUE.md` § Перенос на Node.js)
 - All I/O is async; the agent loop stays sequential. Cancellation via `AbortSignal` (`{signal}` argument).
 - `lib/llm/client.js`: `node:http(s)` + `socks-proxy-agent` (not `fetch`: no SOCKS in undici); connect
   timeout on the socket, total timeout on the request; stream parsing in `consumeChunk()`/`parseSseLine()`.
+- Settings (Node): values in `storage/config.json`, schema in `config.js` (`SETTINGS`: type, default, help;
+  unknown key / wrong type → startup error listing all problems). Flat `pandoc_*` keys in JSON, nested
+  `pandoc` in `loadConfig()` (same shape as `config.php`). `"model"` in the same file belongs to
+  `ModelRegistry`; PHP reads only it. Until PHP is gone, values live in two places (keys checked by
+  `spec/config.test.js`).
+- Parity: `spec/parity.test.js` runs the PHP version (`spec/helpers/php.js`, skipped without `php`) and
+  compares what the model sees — `apiTools()` byte for byte, `ToolRunner::run()` results on the same project.
+  Extend it with every ported piece that produces model-facing text.
+- Known accepted difference: invalid UTF-8 in command output → `U+FFFD` (PHP `mb_scrub` → `?`).
+- `ToolRegistry` saves `tool.json` with each `command` on one line (as in the file) — round trip is byte-identical.

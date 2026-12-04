@@ -1,3 +1,39 @@
 {
-    "model": "strata"
+    "model": "strata",
+    "connect_timeout": 5,
+    "timeout": 600,
+    "context_tokens": 128000,
+    "context_fill": 0.8,
+    "proxy": "",
+    "tools_root": null,
+    "tool_timeout": 20,
+    "max_tool_steps": 64,
+    "compact_tool_chars": 2000,
+    "chat_fold_at": 0.6,
+    "chat_fold_to": 0.3,
+    "chat_keep_turns": 2,
+    "chat_fold_llm": true,
+    "allowed_commands": [
+        "rg",
+        "cat",
+        "head",
+        "tail",
+        "wc",
+        "ls",
+        "file"
+    ],
+    "memory_file": "MEMORY.md",
+    "memory_max_bytes": 32768,
+    "memory_edit_files": [
+        "MEMORY.md",
+        "ISSUE.md",
+        "JOURNAL.md",
+        "INTERNALS.md"
+    ],
+    "pandoc_mode": "docker",
+    "pandoc_bin": "pandoc",
+    "pandoc_css": "storage/pandoc.css",
+    "pandoc_pdf_engine": "weasyprint",
+    "pandoc_timeout": 60,
+    "pandoc_max_files": 10
 }

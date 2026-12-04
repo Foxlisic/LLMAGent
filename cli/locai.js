@@ -2,6 +2,8 @@
 // Консольный вход Node-версии агента (общее ядро — lib/, GUI подключит те же модули).
 //
 //   node cli/locai.js llm [use NAME]   модели из storage/llm.json / выбрать по умолчанию
+//   node cli/locai.js config           настройки (storage/config.json): значения, откуда взяты, пояснения
+//   node cli/locai.js tools ...        инструменты: list | add | edit NAME | remove NAME | enable NAME | disable NAME
 //   node cli/locai.js --models         список моделей на сервере выбранной модели
 //   node cli/locai.js "вопрос"         один вопрос, ответ потоком
 //   node cli/locai.js                  диалог (/help — справка, /reset — очистить историю, /exit — выход)
@@ -9,16 +11,18 @@
 //   --model=NAME                       модель из llm.json вместо выбранной в config.json
 //   --no-think                         не показывать размышления модели
 //
-// Перенос с PHP идёт по шагам: инструменты, память, песочница и тесты агента пока только в
-// php bin/chat.php. Здесь — простой диалог с моделью без инструментов.
+// Перенос с PHP идёт по шагам: инструменты в диалоге, память, песочница и тесты агента пока только в
+// php bin/chat.php. Здесь — простой диалог с моделью без инструментов и управление ими.
 import readline from 'node:readline';
-import { loadConfig } from '../config.js';
+import { SETTINGS, SETTINGS_FILE, loadConfig, resolveSettings } from '../config.js';
 import { Client, LlmError, ModelRegistry, mask } from '../lib/llm/index.js';
+import { ToolRegistry } from '../lib/tools/registry.js';
 import { formatStats, parseArgs, thinkingPrinter } from './output.js';
+import { ToolsCommand } from './tools-command.js';
 
 /** Базовый промпт — тот же, что у ChatAgent в PHP (системный промпт должен совпадать байт в байт) */
 const SYSTEM_PROMPT = 'Ты полезный ассистент. Отвечай на русском, по делу.';
-const PHP_ONLY = ['tools', 'sandbox', 'test', 'pandoc'];
+const PHP_ONLY = ['sandbox', 'test', 'pandoc'];
 
 const USAGE = `
 Команды диалога:
@@ -27,7 +31,7 @@ const USAGE = `
   /exit, /quit     выход (или Ctrl+D)
   Ctrl+C           во время ответа — прервать ответ; в приглашении — выход
 
-Подкоманды: node cli/locai.js llm [use NAME] | --models | "вопрос"
+Подкоманды: node cli/locai.js llm [use NAME] | config | tools ... | --models | "вопрос"
 Подробнее — в README.md`;
 
 async function main() {
@@ -41,6 +45,14 @@ async function main() {
     if (PHP_ONLY.includes(args[0] ?? '')) {
         process.stderr.write(`«${args[0]}» пока есть только в PHP-версии: php bin/chat.php ${args.join(' ')}\n`);
         return 2;
+    }
+
+    if (args[0] === 'config') {
+        return configCommand();
+    }
+    if (args[0] === 'tools') {
+        const registry = new ToolRegistry(config.tools_file, config.allowed_commands);
+        return new ToolsCommand(registry).run(args.slice(1));
     }
 
     const models = new ModelRegistry(config.llm_file, config.config_file);
@@ -125,6 +137,22 @@ async function main() {
         rl.prompt();
     }
     rl.close();
+    return 0;
+}
+
+/**
+ * node cli/locai.js config — настройки: значение, откуда взято (config.json / по умолчанию / окружение), пояснение.
+ */
+function configCommand() {
+    const out = process.stdout;
+    const tty = Boolean(out.isTTY);
+    const dim = (/** @type {string} */ s) => (tty ? `\x1b[2m${s}\x1b[0m` : s);
+    out.write(`Настройки: ${SETTINGS_FILE}\n`);
+    for (const [key, r] of Object.entries(resolveSettings())) {
+        out.write(`\n${key} = ${JSON.stringify(r.value)}  ${dim('(' + r.source + ')')}\n`);
+        out.write(dim(`  ${SETTINGS[key].help}`) + '\n');
+    }
+    out.write('\nМодели — storage/llm.json (node cli/locai.js llm), выбранная — поле "model" в config.json.\n');
     return 0;
 }
 

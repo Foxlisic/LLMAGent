@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { LlmError, ModelRegistry } from '../lib/llm/index.js';
-import { loadConfig } from '../config.js';
 import { tmpDir } from './helpers/tmp.js';
 
 const MODELS = {
@@ -100,13 +99,4 @@ test('проверка llm.json', (t) => {
     const s = setup(t);
     fs.writeFileSync(s.cfg, '{oops');
     assert.throws(() => new ModelRegistry(s.llm, s.cfg, {}).selected(), /неверный JSON/);
-});
-
-test('storage/llm.json проекта читается, config.js совпадает с config.php по ключам', () => {
-    const cfg = loadConfig();
-    const reg = new ModelRegistry(cfg.llm_file, cfg.config_file, {});
-    assert.ok(Object.keys(reg.all()).length > 0);
-    const php = fs.readFileSync(new URL('../config.php', import.meta.url), 'utf8');
-    const phpKeys = [...php.matchAll(/^\s{4}'([a-z_]+)'\s*=>/gm)].map((m) => m[1]);
-    assert.deepEqual([...phpKeys].sort(), Object.keys(cfg).sort(), 'ключи верхнего уровня совпадают');
 });

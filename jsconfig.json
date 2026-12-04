@@ -5,7 +5,8 @@
         "noEmit": true,
         "module": "nodenext",
         "moduleResolution": "nodenext",
-        "target": "es2022",
+        "target": "es2023",
+        "lib": ["es2024"],
         "types": ["node"]
     },
     "include": ["lib/**/*.js", "cli/**/*.js", "config.js"]

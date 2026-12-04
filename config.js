@@ -1,7 +1,12 @@
-// Общие настройки агента (Node.js). Пока PHP-версия жива, config.php остаётся рядом;
-// значения здесь должны совпадать с ним.
-// Модели (адреса, ключи, параметры) — в storage/llm.json, выбранная — в storage/config.json.
-// Переменные LOCAI_BASE_URL / LOCAI_MODEL / LOCAI_API_KEY / LOCAI_PROXY переопределяют поля выбранной модели.
+// @ts-check
+// Настройки агента (Node.js) живут в storage/config.json; здесь — их схема (тип, значение по умолчанию,
+// пояснение: в JSON нет комментариев) и загрузчик. Пока PHP-версия жива, у неё свой config.php —
+// значения нужно менять в обоих местах (ключи сверяет spec/config.test.js).
+//
+// Модели (адреса, ключи, параметры) — в storage/llm.json; выбранная — поле "model" в storage/config.json
+// (его читает и пишет ModelRegistry, `llm use NAME`). Переменные LOCAI_BASE_URL / LOCAI_MODEL /
+// LOCAI_API_KEY / LOCAI_PROXY переопределяют поля выбранной модели, LOCAI_TOOLS_ROOT — корень инструментов.
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -9,62 +14,189 @@ import { fileURLToPath } from 'node:url';
 export const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const storage = (/** @type {string} */ name) => path.join(ROOT, 'storage', name);
 
+/** Файл настроек по умолчанию */
+export const SETTINGS_FILE = storage('config.json');
+
 /**
- * Свежая копия настроек: вызывающий может её менять (ModelRegistry.apply, флаги CLI).
- * tools_root читается в момент вызова — из LOCAI_TOOLS_ROOT или текущей папки.
+ * @typedef {'number'|'integer'|'boolean'|'string'|'?string'|'string[]'|'path'} SettingType
+ *   path — строка-путь; относительный считается от корня проекта агента (ROOT)
+ * @typedef {{type: SettingType, default: any, help: string, enum?: string[], min?: number, max?: number}} Setting
  */
-export function loadConfig() {
+
+/**
+ * Схема настроек. Порядок — как в storage/config.json и в выводе `node cli/locai.js config`.
+ * @type {Record<string, Setting>}
+ */
+export const SETTINGS = {
+    connect_timeout: { type: 'number', default: 5, min: 0, help: 'секунд на соединение с моделью (llm.json может задать свой)' },
+    timeout: { type: 'number', default: 600, min: 0, help: 'секунд на весь запрос к модели (генерация на MoE с выгрузкой в RAM бывает долгой)' },
+    context_tokens: { type: 'integer', default: 128000, min: 1, help: 'окно модели по умолчанию (context_tokens в llm.json важнее)' },
+    context_fill: { type: 'number', default: 0.8, min: 0, max: 1, help: 'доля окна, после которой инструменты больше не вызываются' },
+    proxy: { type: 'string', default: '', help: "SOCKS5 для запросов к модели: 'socks5h://[user:pass@]host:port' или 'host:port'; '' — напрямую. proxy модели в llm.json важнее, LOCAI_PROXY — важнее всех" },
+
+    tools_root: { type: '?string', default: null, help: 'корень, внутри которого инструменты видят файлы; null — LOCAI_TOOLS_ROOT или текущая папка (флаг --root важнее)' },
+    tool_timeout: { type: 'number', default: 20, min: 1, help: 'секунд на один вызов инструмента' },
+    max_tool_steps: { type: 'integer', default: 64, min: 1, help: 'раундов вызовов инструментов на один вопрос (песочнице нужно больше шагов)' },
+    compact_tool_chars: { type: 'integer', default: 2000, min: 0, help: 'результаты инструментов длиннее (символов) видны модели один шаг, затем убираются из истории; 0 — не сжимать' },
+    chat_fold_at: { type: 'number', default: 0.6, min: 0, max: 1, help: 'доля лимита контекста, после которой ранние ходы сворачиваются в сводку; 0 — выключено' },
+    chat_fold_to: { type: 'number', default: 0.3, min: 0, max: 1, help: 'до какой доли лимита сворачивать' },
+    chat_keep_turns: { type: 'integer', default: 2, min: 1, help: 'последних ходов (с текущим), которые не сворачиваются' },
+    chat_fold_llm: { type: 'boolean', default: true, help: 'итог сводки пишет модель (один запрос на партию); false — только заметки и ход по номерам #N' },
+    allowed_commands: { type: 'string[]', default: ['rg', 'cat', 'head', 'tail', 'wc', 'ls', 'file'], help: 'программы, которые можно объявлять инструментами (только чтение)' },
+
+    memory_file: { type: 'string', default: 'MEMORY.md', help: 'память проекта в корне — дописывается к системному промпту' },
+    memory_max_bytes: { type: 'integer', default: 32768, min: 0, help: 'байт памяти в системном промпте; 0 — не подгружать' },
+    memory_edit_files: { type: 'string[]', default: ['MEMORY.md', 'ISSUE.md', 'JOURNAL.md', 'INTERNALS.md'], help: 'что модель может править инструментом memory_update (только в корне проекта)' },
+
+    pandoc_mode: { type: 'string', default: 'docker', enum: ['docker', 'host'], help: 'pandoc_convert: docker — одноразовый контейнер из образа песочницы (проект только на чтение, без сети); host — pandoc из PATH хоста (без изоляции)' },
+    pandoc_bin: { type: 'string', default: 'pandoc', help: 'имя программы pandoc (в образе или на хосте)' },
+    pandoc_css: { type: 'path', default: 'storage/pandoc.css', help: "стили для PDF/HTML; '' — оформление pandoc по умолчанию" },
+    pandoc_pdf_engine: { type: 'string', default: 'weasyprint', help: "движок PDF; '' — движок по умолчанию у pandoc" },
+    pandoc_timeout: { type: 'integer', default: 60, min: 1, help: 'секунд на один файл' },
+    pandoc_max_files: { type: 'integer', default: 10, min: 1, help: 'файлов за один вызов' },
+};
+
+/** Поля config.json, которые не настройки агента: выбранная модель (ModelRegistry) */
+const RESERVED = ['model'];
+
+/**
+ * @typedef {{value: any, source: 'config.json'|'по умолчанию'|'окружение'|'текущая папка'}} Resolved
+ */
+
+/**
+ * Значения настроек и откуда они взялись.
+ * @param {string} [file]
+ * @param {Record<string, string|undefined>} [env]
+ * @returns {Record<string, Resolved>}
+ * @throws {Error} файл не JSON-объект, неизвестный ключ, неверный тип
+ */
+export function resolveSettings(file = SETTINGS_FILE, env = process.env) {
+    /** @type {Record<string, any>} */
+    let data = {};
+    if (fs.existsSync(file)) {
+        try {
+            data = JSON.parse(fs.readFileSync(file, 'utf8'));
+        } catch (e) {
+            throw new Error(`${file}: неверный JSON (${/** @type {Error} */ (e).message})`);
+        }
+        if (!data || typeof data !== 'object' || Array.isArray(data)) {
+            throw new Error(`${file}: ожидается JSON-объект {"настройка": значение}`);
+        }
+    }
+    const errors = [];
+    for (const key of Object.keys(data)) {
+        if (!Object.hasOwn(SETTINGS, key) && !RESERVED.includes(key)) {
+            errors.push(`неизвестная настройка «${key}»`);
+        }
+    }
+    /** @type {Record<string, Resolved>} */
+    const out = {};
+    for (const [key, s] of Object.entries(SETTINGS)) {
+        const has = Object.hasOwn(data, key);
+        const value = has ? data[key] : s.default;
+        const problem = checkType(value, s);
+        if (problem !== null) {
+            errors.push(`«${key}»: ${problem}`);
+            continue;
+        }
+        out[key] = { value: s.type === 'path' && value !== '' ? path.resolve(ROOT, value) : value, source: has ? 'config.json' : 'по умолчанию' };
+    }
+    if (errors.length > 0) {
+        throw new Error(`${file}: ${errors.join('; ')}. Список настроек: node cli/locai.js config`);
+    }
+    if (out.tools_root.value === null) {
+        out.tools_root = env.LOCAI_TOOLS_ROOT
+            ? { value: env.LOCAI_TOOLS_ROOT, source: 'окружение' }
+            : { value: process.cwd(), source: 'текущая папка' };
+    }
+    return out;
+}
+
+/**
+ * Настройки агента: значения из storage/config.json поверх значений по умолчанию + пути к файлам
+ * данных. Возвращает свежий объект — вызывающий может его менять (ModelRegistry.apply, флаги CLI).
+ * Ключи совпадают с config.php (секция pandoc — вложенный объект, как там).
+ * @param {object} [opt]
+ * @param {string} [opt.file]
+ * @param {Record<string, string|undefined>} [opt.env]
+ */
+export function loadConfig({ file = SETTINGS_FILE, env = process.env } = {}) {
+    const v = Object.fromEntries(Object.entries(resolveSettings(file, env)).map(([k, r]) => [k, r.value]));
     return {
         llm_file: storage('llm.json'),
-        config_file: storage('config.json'),
+        config_file: file,
+        connect_timeout: /** @type {number} */ (v.connect_timeout),
+        timeout: /** @type {number} */ (v.timeout),
+        context_tokens: /** @type {number} */ (v.context_tokens),
+        context_fill: /** @type {number} */ (v.context_fill),
+        proxy: /** @type {string} */ (v.proxy),
 
-        // Таймауты по умолчанию, секунды (модель в llm.json может задать свои timeout/connect_timeout).
-        // Генерация на MoE с выгрузкой в RAM бывает долгой.
-        connect_timeout: 5,
-        timeout: 600,
-
-        // Контекст: окно модели по умолчанию (context_tokens в llm.json важнее)
-        // и доля, после которой инструменты больше не вызываются
-        context_tokens: 128000,
-        context_fill: 0.8,
-
-        // SOCKS5-прокси для запросов к модели: 'socks5h://[user:pass@]host:port' или 'host:port';
-        // '' — напрямую. proxy модели в llm.json важнее, LOCAI_PROXY — важнее всех.
-        proxy: '',
-
-        // Инструменты
         tools_file: storage('tool.json'),
-        tools_root: process.env.LOCAI_TOOLS_ROOT || process.cwd(),
-        tool_timeout: 20,
-        max_tool_steps: 64,
-        compact_tool_chars: 2000,
-        chat_fold_at: 0.6,
-        chat_fold_to: 0.3,
-        chat_keep_turns: 2,
-        chat_fold_llm: true,
-        allowed_commands: ['rg', 'cat', 'head', 'tail', 'wc', 'ls', 'file'],
+        tools_root: /** @type {string} */ (v.tools_root),
+        tool_timeout: /** @type {number} */ (v.tool_timeout),
+        max_tool_steps: /** @type {number} */ (v.max_tool_steps),
+        compact_tool_chars: /** @type {number} */ (v.compact_tool_chars),
+        chat_fold_at: /** @type {number} */ (v.chat_fold_at),
+        chat_fold_to: /** @type {number} */ (v.chat_fold_to),
+        chat_keep_turns: /** @type {number} */ (v.chat_keep_turns),
+        chat_fold_llm: /** @type {boolean} */ (v.chat_fold_llm),
+        allowed_commands: /** @type {string[]} */ (v.allowed_commands),
 
-        // Память проекта
-        memory_file: 'MEMORY.md',
-        memory_max_bytes: 32768,
-        memory_edit_files: ['MEMORY.md', 'ISSUE.md', 'JOURNAL.md', 'INTERNALS.md'],
+        memory_file: /** @type {string} */ (v.memory_file),
+        memory_max_bytes: /** @type {number} */ (v.memory_max_bytes),
+        memory_edit_files: /** @type {string[]} */ (v.memory_edit_files),
 
-        // Песочницы в Docker
         docker_file: storage('docker.json'),
         sandbox_dir: storage('sandboxes'),
-
-        // Тесты агента
         tests_file: storage('tests.json'),
         test_results_dir: storage('test-results'),
 
-        // Конвертация документов (pandoc_convert)
         pandoc: {
-            mode: 'docker',
-            bin: 'pandoc',
-            css: storage('pandoc.css'),
-            pdf_engine: 'weasyprint',
-            timeout: 60,
-            max_files: 10,
+            mode: /** @type {string} */ (v.pandoc_mode),
+            bin: /** @type {string} */ (v.pandoc_bin),
+            css: /** @type {string} */ (v.pandoc_css),
+            pdf_engine: /** @type {string} */ (v.pandoc_pdf_engine),
+            timeout: /** @type {number} */ (v.pandoc_timeout),
+            max_files: /** @type {number} */ (v.pandoc_max_files),
         },
     };
+}
+
+/**
+ * @param {any} v
+ * @param {Setting} s
+ * @returns {?string} описание ошибки или null
+ */
+function checkType(v, s) {
+    const typeName = { number: 'число', integer: 'целое число', boolean: 'true/false', string: 'строка', '?string': 'строка или null', 'string[]': 'массив строк', path: 'строка-путь' }[s.type];
+    let ok;
+    switch (s.type) {
+        case 'number':
+            ok = typeof v === 'number' && Number.isFinite(v);
+            break;
+        case 'integer':
+            ok = Number.isSafeInteger(v);
+            break;
+        case 'boolean':
+            ok = typeof v === 'boolean';
+            break;
+        case '?string':
+            ok = v === null || typeof v === 'string';
+            break;
+        case 'string[]':
+            ok = Array.isArray(v) && v.every((x) => typeof x === 'string');
+            break;
+        default:
+            ok = typeof v === 'string';
+    }
+    if (!ok) {
+        return `ожидается ${typeName}, а не ${JSON.stringify(v)}`;
+    }
+    if (s.enum && !s.enum.includes(v)) {
+        return `одно из: ${s.enum.join(', ')}`;
+    }
+    if (typeof v === 'number' && ((s.min !== undefined && v < s.min) || (s.max !== undefined && v > s.max))) {
+        return `от ${s.min ?? '−∞'} до ${s.max ?? '∞'}`;
+    }
+    return null;
 }

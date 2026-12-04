@@ -99,6 +99,19 @@ registration before the agent starts.
   paragraph.
   `active` is cleared **before** `chat:done` (the window may send the next question right away), and the job's
   `.finally` deletes only its own controller.
+- Multi-chat (DB v3): `folders(id, title, archived, collapsed, …)`, `chats.folder_id` (FK `ON DELETE SET NULL` —
+  deleting a folder moves its chats to the root), `chats.archived`. Only a **fresh** DB gets chat 0 (deleted chats
+  are not re-seeded). Archived folder hides its chats; restoring a chat whose folder is archived moves it to the
+  root. `ChatService` wraps `Store` CRUD and emits `chats:changed` after every change (and after send / done for
+  order, auto-title, busy) — the window re-reads `tree()` `{folders, chats, busy}`. `send()` auto-titles a chat
+  still named `Новый чат` with no messages (first line, ≤ 60 chars) and unarchives it. `history()` overlays the
+  in-memory `live` state of a streaming answer (DB is flushed only every 500 ms), so switching chats mid-answer
+  then appending `chat:delta` is consistent. `deleteChat()` aborts, awaits the chat's job, shuts its session down,
+  then deletes (messages cascade). `Store.getMessage()` returns `null` for a missing id.
+- `gui/renderer/sidebar.js` — tree, «…» menu (one `#menu`, delete confirm inside the menu, no native dialogs),
+  inline rename, HTML5 drag and drop (`application/x-chat-id`, targets `[data-drop]` = folder id | `root`).
+  Classic scripts share globals with `renderer.js` (`openChat`, `currentChatId`, `onTreeChanged`); the open chat
+  id is kept in `localStorage`. Events of other chats are ignored by `chatId !== currentChatId`.
 - `gui/renderer/` — StrataChat layout (change its look only on request). UI rules from the user: **no UI
   animations** (sidebar, scrolling, chevrons — instant; only the streaming text and its cursor are live);
   Markdown re-render ≤ every `RENDER_INTERVAL_MS` 333 ms (reasoning/agent steps are appended as text at once);

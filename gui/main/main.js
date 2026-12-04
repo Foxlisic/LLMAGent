@@ -101,6 +101,23 @@ ipcMain.handle('chat:history', (_event, chatId) => chat?.history(Number(chatId))
 ipcMain.handle('chat:send', (_event, chatId, text) => chat?.send(Number(chatId), text));
 ipcMain.on('chat:stop', (_event, chatId) => chat?.stop(Number(chatId)));
 
+// ---------- Список: папки и чаты (после изменений — событие chats:changed во все окна) ----------
+
+/** @param {unknown} v id папки или null — общая область */
+const folderId = (v) => (v === null || v === undefined ? null : Number(v));
+
+ipcMain.handle('chats:tree', () => chat?.tree());
+ipcMain.handle('chats:create', (_event, folder) => chat?.createChat(folderId(folder)));
+ipcMain.handle('chats:rename', (_event, id, title) => chat?.renameChat(Number(id), title));
+ipcMain.handle('chats:archive', (_event, id, archived) => chat?.archiveChat(Number(id), Boolean(archived)));
+ipcMain.handle('chats:move', (_event, id, folder) => chat?.moveChat(Number(id), folderId(folder)));
+ipcMain.handle('chats:delete', (_event, id) => chat?.deleteChat(Number(id)));
+ipcMain.handle('folders:create', (_event, title) => chat?.createFolder(title ?? undefined));
+ipcMain.handle('folders:rename', (_event, id, title) => chat?.renameFolder(Number(id), title));
+ipcMain.handle('folders:archive', (_event, id, archived) => chat?.archiveFolder(Number(id), Boolean(archived)));
+ipcMain.handle('folders:collapse', (_event, id, collapsed) => chat?.collapseFolder(Number(id), Boolean(collapsed)));
+ipcMain.handle('folders:delete', (_event, id) => chat?.deleteFolder(Number(id)));
+
 app.whenReady().then(() => {
   fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
   store = new Store(DB_FILE);

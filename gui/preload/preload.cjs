@@ -30,6 +30,25 @@ contextBridge.exposeInMainWorld('api', {
     // { chatId, messageId, status, error, stats } — ответ завершён
     onDone: (callback) => subscribe('chat:done', callback),
   },
+
+  // Боковая панель: папки и чаты. Любое изменение (и из другого окна) — событие onChanged → заново tree()
+  chats: {
+    tree: () => ipcRenderer.invoke('chats:tree'),
+    create: (folderId = null) => ipcRenderer.invoke('chats:create', folderId),
+    rename: (id, title) => ipcRenderer.invoke('chats:rename', id, title),
+    archive: (id, archived) => ipcRenderer.invoke('chats:archive', id, archived),
+    move: (id, folderId) => ipcRenderer.invoke('chats:move', id, folderId),
+    remove: (id) => ipcRenderer.invoke('chats:delete', id),
+    onChanged: (callback) => subscribe('chats:changed', callback),
+  },
+
+  folders: {
+    create: (title) => ipcRenderer.invoke('folders:create', title),
+    rename: (id, title) => ipcRenderer.invoke('folders:rename', id, title),
+    archive: (id, archived) => ipcRenderer.invoke('folders:archive', id, archived),
+    collapse: (id, collapsed) => ipcRenderer.invoke('folders:collapse', id, collapsed),
+    remove: (id) => ipcRenderer.invoke('folders:delete', id),
+  },
 });
 
 // Подписка на событие из main; возвращает функцию для отписки

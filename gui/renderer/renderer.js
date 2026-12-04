@@ -52,14 +52,15 @@ document.querySelectorAll('[data-toggle]').forEach((btn) => {
 // ---------- Чат ----------
 
 const chatApi = window.api.chat;
-const CHAT_ID = 0;              // пока единственный чат
+const CURRENT_KEY = 'agentAsk.currentChat'; // открытый чат — между запусками (localStorage окна)
+let currentChatId = null;       // открытый чат; события других чатов окно пропускает
 
 const chatScroll = document.getElementById('chat-scroll');
 const messagesEl = document.getElementById('messages');
 const input = document.getElementById('composer-input');
 const btnSend = document.getElementById('btn-send');
 
-let streamingId = null;         // id ответа, который сейчас генерируется
+let streamingId = null;         // id ответа открытого чата, который сейчас генерируется
 
 // Сырой Markdown ответов, которые сейчас приходят потоком: messageId -> текст.
 // Перерисовка Markdown — не чаще RENDER_INTERVAL_MS (≈3 раза в секунду), а не на каждый кусок: бережём CPU.
@@ -266,18 +267,100 @@ function updateSendButton() {
   btnSend.disabled = !streamingId && !input.value.trim();
 }
 
-async function loadHistory() {
-  const { messages } = await chatApi.history(CHAT_ID);
-  messagesEl.replaceChildren(...messages.map(renderMessage));
+// ---------- Открыть чат ----------
+// История из main (ответ в работе — в текущем состоянии); дальше его куски идут событиями chat:delta
+
+let openSeq = 0;
+
+async function openChat(chatId) {
+  const seq = ++openSeq;
+  let data;
+  try {
+    data = await chatApi.history(chatId);
+  } catch (err) {
+    console.error(err);
+    return;
+  }
+  if (seq !== openSeq) return; // пока ждали, открыли другой чат
+
+  currentChatId = chatId;
+  try {
+    localStorage.setItem(CURRENT_KEY, String(chatId));
+  } catch {
+    // нет хранилища — откроется последний чат
+  }
+  if (renderTimer !== null) clearTimeout(renderTimer);
+  renderTimer = null;
+  rawText.clear();
+  dirty.clear();
+
+  messagesEl.replaceChildren(...data.messages.map(renderMessage));
+  const live = data.messages.find((m) => m.status === 'streaming');
+  streamingId = live?.id ?? null;
+  if (live) rawText.set(live.id, live.content);
+  setBusy(streamingId !== null);
+  updateHeader();
+  markActive();
   scrollToBottom();
+  input.focus();
+}
+
+// Хлебные крошки: «Папка / Чат» (в общей области — только чат); щелчок по названию — меню чата
+function updateHeader() {
+  const chat = findChat(currentChatId);
+  const folder = chat?.folder_id != null ? findFolder(chat.folder_id) : null;
+  document.getElementById('crumb-title').textContent = chat?.title ?? '';
+  document.getElementById('crumb-folder').textContent = folder?.title ?? '';
+  document.getElementById('crumb-folder').hidden = !folder;
+  document.getElementById('crumb-sep').hidden = !folder;
+}
+
+document.getElementById('crumb-chat').addEventListener('click', (e) => {
+  e.stopPropagation();
+  const chat = findChat(currentChatId);
+  if (chat) openMenu(e.currentTarget, chatMenu(chat, isArchived(chat)));
+});
+
+// Список изменился (здесь или в другом окне): открытый чат удалён — открыть другой
+async function onTreeChanged() {
+  await loadTree();
+  if (findChat(currentChatId)) {
+    updateHeader();
+    return;
+  }
+  await openChat(await fallbackChat());
+}
+
+// Какой чат открыть: сохранённый, иначе последний не в архиве, иначе — новый
+async function fallbackChat(preferred = null) {
+  if (preferred !== null && findChat(preferred)) return preferred;
+  const chat = tree.chats.find((c) => !isArchived(c));
+  if (chat) return chat.id;
+  const created = await chatsApi.create(null);
+  await loadTree();
+  return created.id;
+}
+
+async function start() {
+  await loadTree();
+  let saved = null;
+  try {
+    const v = localStorage.getItem(CURRENT_KEY);
+    saved = v === null ? null : Number(v);
+  } catch {
+    // нет хранилища
+  }
+  await openChat(await fallbackChat(saved));
 }
 
 async function send() {
   const text = input.value.trim();
-  if (!text || streamingId) return;
+  if (!text || streamingId || currentChatId === null) return;
 
   try {
-    const { userMessage, assistantMessage } = await chatApi.send(CHAT_ID, text);
+    const chatId = currentChatId;
+    const { userMessage, assistantMessage } = await chatApi.send(chatId, text);
+    if (chatId !== currentChatId) return; // пока отправляли, переключились — ответ увидим, вернувшись
     input.value = '';
     messagesEl.append(renderMessage(userMessage), renderMessage(assistantMessage));
     streamingId = assistantMessage.id;
@@ -290,7 +373,7 @@ async function send() {
 }
 
 btnSend.addEventListener('click', () => {
-  if (streamingId) chatApi.stop(CHAT_ID);
+  if (streamingId) chatApi.stop(currentChatId);
   else send();
 });
 
@@ -305,7 +388,7 @@ input.addEventListener('keydown', (e) => {
 input.addEventListener('input', updateSendButton);
 
 chatApi.onDelta(({ chatId, messageId, content, reasoning }) => {
-  if (chatId !== CHAT_ID) return;
+  if (chatId !== currentChatId) return;
   const node = findMessage(messageId);
   if (!node) return;
 
@@ -324,7 +407,7 @@ chatApi.onDelta(({ chatId, messageId, content, reasoning }) => {
 });
 
 chatApi.onStep(({ chatId, messageId, step }) => {
-  if (chatId !== CHAT_ID) return;
+  if (chatId !== currentChatId) return;
   const node = findMessage(messageId);
   if (!node) return;
   const stick = isAtBottom();
@@ -334,7 +417,7 @@ chatApi.onStep(({ chatId, messageId, step }) => {
 });
 
 chatApi.onDone(({ chatId, messageId, status, error, stats }) => {
-  if (chatId !== CHAT_ID) return;
+  if (chatId !== currentChatId) return;
   const node = findMessage(messageId);
   if (node) {
     setStatus(node, status, error);
@@ -352,6 +435,5 @@ chatApi.onDone(({ chatId, messageId, status, error, stats }) => {
   }
 });
 
-loadHistory();
 updateSendButton();
-input.focus();
+start();

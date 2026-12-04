@@ -1,5 +1,5 @@
 // @ts-check
-// Хранилище окна на SQLite (встроенный модуль node:sqlite, без нативных зависимостей): чаты и сообщения.
+// Хранилище окна на SQLite (встроенный модуль node:sqlite, без нативных зависимостей): папки, чаты, сообщения.
 // Перенесено из StrataChat без изменений логики. Настройки llm.* в БД остались, но агент берёт модель и
 // параметры из storage/ ask (llm.json, config.json) — как консоль.
 
@@ -42,7 +42,26 @@ const MIGRATIONS = [
   ALTER TABLE messages ADD COLUMN steps TEXT NOT NULL DEFAULT '[]';
   ALTER TABLE messages ADD COLUMN stats TEXT;
   `,
+  // v3: несколько чатов — папки, архив. Удалили папку — её чаты в общую область (folder_id = NULL)
+  `
+  CREATE TABLE folders (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    title       TEXT    NOT NULL,
+    archived    INTEGER NOT NULL DEFAULT 0,
+    collapsed   INTEGER NOT NULL DEFAULT 0,
+    created_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL
+  );
+
+  ALTER TABLE chats ADD COLUMN folder_id INTEGER REFERENCES folders(id) ON DELETE SET NULL;
+  ALTER TABLE chats ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+  CREATE INDEX idx_chats_folder ON chats(folder_id);
+  `,
 ];
+
+export const DEFAULT_CHAT_TITLE = 'Новый чат';
+export const DEFAULT_FOLDER_TITLE = 'Новая папка';
+const TITLE_MAX = 200;
 
 const DEFAULT_SETTINGS = {
   'llm.baseUrl': 'http://127.0.0.1:8081',
@@ -55,6 +74,10 @@ const DEFAULT_SETTINGS = {
  * @typedef {{id: number, chat_id: number, role: string, content: string, reasoning: string, status: string,
  *   error: ?string, model: ?string, created_at: number, steps: object[], stats: ?object}} MessageRow
  *   steps и stats в БД — JSON, наружу отдаются разобранными
+ * @typedef {{id: number, title: string, folder_id: ?number, archived: boolean, created_at: number,
+ *   updated_at: number}} ChatRow
+ * @typedef {{id: number, title: string, archived: boolean, collapsed: boolean, created_at: number,
+ *   updated_at: number}} FolderRow
  */
 export class Store {
   /** @param {string} file */
@@ -69,6 +92,7 @@ export class Store {
 
   migrate() {
     const current = Number(this.db.prepare('PRAGMA user_version').get()?.user_version ?? 0);
+    this.fresh = current === 0;
     for (let v = current; v < MIGRATIONS.length; v++) {
       this.db.exec('BEGIN');
       try {
@@ -84,10 +108,12 @@ export class Store {
 
   seed() {
     const now = Date.now();
-    // Чат №0 — единственный, пока нет списка чатов
-    this.db.prepare(
-      'INSERT OR IGNORE INTO chats (id, title, created_at, updated_at) VALUES (0, ?, ?, ?)'
-    ).run('Новый чат', now, now);
+    // Новая БД — с одним пустым чатом; удалённые чаты потом не возвращаются
+    if (this.fresh) {
+      this.db.prepare(
+        'INSERT OR IGNORE INTO chats (id, title, created_at, updated_at) VALUES (0, ?, ?, ?)'
+      ).run(DEFAULT_CHAT_TITLE, now, now);
+    }
 
     const ins = this.db.prepare('INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)');
     for (const [key, value] of Object.entries(DEFAULT_SETTINGS)) {
@@ -99,6 +125,20 @@ export class Store {
     const db = this.db;
     this.q = {
       getChat:       db.prepare('SELECT * FROM chats WHERE id = ?'),
+      listChats:     db.prepare('SELECT * FROM chats ORDER BY updated_at DESC, id DESC'),
+      addChat:       db.prepare('INSERT INTO chats (title, folder_id, created_at, updated_at) VALUES (?, ?, ?, ?)'),
+      renameChat:    db.prepare('UPDATE chats SET title = ? WHERE id = ?'),
+      archiveChat:   db.prepare('UPDATE chats SET archived = ? WHERE id = ?'),
+      moveChat:      db.prepare('UPDATE chats SET folder_id = ? WHERE id = ?'),
+      deleteChat:    db.prepare('DELETE FROM chats WHERE id = ?'),
+      getFolder:     db.prepare('SELECT * FROM folders WHERE id = ?'),
+      listFolders:   db.prepare('SELECT * FROM folders ORDER BY created_at DESC, id DESC'),
+      addFolder:     db.prepare('INSERT INTO folders (title, created_at, updated_at) VALUES (?, ?, ?)'),
+      renameFolder:  db.prepare('UPDATE folders SET title = ?, updated_at = ? WHERE id = ?'),
+      archiveFolder: db.prepare('UPDATE folders SET archived = ?, updated_at = ? WHERE id = ?'),
+      collapseFolder: db.prepare('UPDATE folders SET collapsed = ? WHERE id = ?'),
+      deleteFolder:  db.prepare('DELETE FROM folders WHERE id = ?'),
+      countMessages: db.prepare('SELECT COUNT(*) AS n FROM messages WHERE chat_id = ?'),
       touchChat:     db.prepare('UPDATE chats SET updated_at = ? WHERE id = ?'),
       listMessages:  db.prepare('SELECT * FROM messages WHERE chat_id = ? ORDER BY id'),
       getMessage:    db.prepare('SELECT * FROM messages WHERE id = ?'),
@@ -125,9 +165,150 @@ export class Store {
 
   // ---------- Чаты ----------
 
-  /** @param {number} id */
+  /**
+   * @param {number} id
+   * @returns {?ChatRow}
+   */
   getChat(id) {
-    return this.q.getChat.get(id);
+    const row = this.q.getChat.get(id);
+    return row ? chatRow(row) : null;
+  }
+
+  /**
+   * Все чаты (и архивные) — новые сверху (по последнему сообщению)
+   * @returns {ChatRow[]}
+   */
+  listChats() {
+    return this.q.listChats.all().map(chatRow);
+  }
+
+  /**
+   * @param {{title?: string, folderId?: ?number}} [opts]
+   * @returns {ChatRow}
+   */
+  createChat({ title = DEFAULT_CHAT_TITLE, folderId = null } = {}) {
+    if (folderId !== null) this.requireFolder(folderId);
+    const now = Date.now();
+    const { lastInsertRowid } = this.q.addChat.run(cleanTitle(title), folderId, now, now);
+    return /** @type {ChatRow} */ (this.getChat(Number(lastInsertRowid)));
+  }
+
+  /**
+   * @param {number} id
+   * @param {unknown} title
+   */
+  renameChat(id, title) {
+    this.requireChat(id);
+    this.q.renameChat.run(cleanTitle(title), id);
+  }
+
+  /**
+   * @param {number} id
+   * @param {boolean} archived
+   */
+  archiveChat(id, archived) {
+    const chat = this.requireChat(id);
+    this.q.archiveChat.run(archived ? 1 : 0, id);
+    // вернули из архива, а папка в архиве — чат в общую область, иначе его не видно
+    if (!archived && chat.folder_id !== null && this.getFolder(chat.folder_id)?.archived) {
+      this.q.moveChat.run(null, id);
+    }
+  }
+
+  /**
+   * В папку или в общую область (null)
+   * @param {number} id
+   * @param {?number} folderId
+   */
+  moveChat(id, folderId) {
+    this.requireChat(id);
+    if (folderId !== null) this.requireFolder(folderId);
+    this.q.moveChat.run(folderId, id);
+  }
+
+  /** Чат и его сообщения @param {number} id */
+  deleteChat(id) {
+    this.requireChat(id);
+    this.q.deleteChat.run(id);
+  }
+
+  /** @param {number} id */
+  countMessages(id) {
+    return Number(this.q.countMessages.get(id)?.n ?? 0);
+  }
+
+  // ---------- Папки ----------
+
+  /**
+   * @param {number} id
+   * @returns {?FolderRow}
+   */
+  getFolder(id) {
+    const row = this.q.getFolder.get(id);
+    return row ? folderRow(row) : null;
+  }
+
+  /**
+   * Новые сверху
+   * @returns {FolderRow[]}
+   */
+  listFolders() {
+    return this.q.listFolders.all().map(folderRow);
+  }
+
+  /** @param {unknown} [title] */
+  createFolder(title = DEFAULT_FOLDER_TITLE) {
+    const now = Date.now();
+    const { lastInsertRowid } = this.q.addFolder.run(cleanTitle(title), now, now);
+    return /** @type {FolderRow} */ (this.getFolder(Number(lastInsertRowid)));
+  }
+
+  /**
+   * @param {number} id
+   * @param {unknown} title
+   */
+  renameFolder(id, title) {
+    this.requireFolder(id);
+    this.q.renameFolder.run(cleanTitle(title), Date.now(), id);
+  }
+
+  /**
+   * Папка в архив — вместе с чатами (чаты не меняются: вернули папку — вернулись и они)
+   * @param {number} id
+   * @param {boolean} archived
+   */
+  archiveFolder(id, archived) {
+    this.requireFolder(id);
+    this.q.archiveFolder.run(archived ? 1 : 0, Date.now(), id);
+  }
+
+  /**
+   * @param {number} id
+   * @param {boolean} collapsed
+   */
+  collapseFolder(id, collapsed) {
+    this.requireFolder(id);
+    this.q.collapseFolder.run(collapsed ? 1 : 0, id);
+  }
+
+  /** Папку — удалить, её чаты — в общую область (ON DELETE SET NULL) @param {number} id */
+  deleteFolder(id) {
+    this.requireFolder(id);
+    this.q.deleteFolder.run(id);
+  }
+
+  /** @param {number} id */
+  requireChat(id) {
+    const chat = this.getChat(id);
+    if (chat === null) throw new Error(`Нет чата №${id}`);
+    return chat;
+  }
+
+  /** @param {number} id */
+  requireFolder(id) {
+    const folder = this.getFolder(id);
+    if (folder === null) throw new Error(`Нет папки №${id}`);
+    return folder;
   }
 
   // ---------- Сообщения ----------
@@ -142,10 +323,11 @@ export class Store {
 
   /**
    * @param {number} id
-   * @returns {MessageRow}
+   * @returns {MessageRow} (нет такого — null: удалён вместе с чатом)
    */
   getMessage(id) {
-    return decode(/** @type {Record<string, any>} */ (this.q.getMessage.get(id)));
+    const row = this.q.getMessage.get(id);
+    return /** @type {MessageRow} */ (row ? decode(row) : null);
   }
 
   /**
@@ -211,4 +393,25 @@ function parse(text, fallback) {
   } catch {
     return fallback;
   }
+}
+
+/**
+ * Название: одной строкой, без пробелов по краям, до 200 символов; пустое — ошибка
+ * @param {unknown} title
+ */
+export function cleanTitle(title) {
+  const s = String(title ?? '').replace(/\s+/g, ' ').trim();
+  if (s === '') throw new Error('Пустое название');
+  const chars = [...s];
+  return chars.length > TITLE_MAX ? chars.slice(0, TITLE_MAX - 1).join('') + '…' : s;
+}
+
+/** @param {Record<string, any>} row */
+function chatRow(row) {
+  return /** @type {ChatRow} */ ({ ...row, folder_id: row.folder_id ?? null, archived: Boolean(row.archived) });
+}
+
+/** @param {Record<string, any>} row */
+function folderRow(row) {
+  return /** @type {FolderRow} */ ({ ...row, archived: Boolean(row.archived), collapsed: Boolean(row.collapsed) });
 }

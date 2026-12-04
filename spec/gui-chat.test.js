@@ -74,14 +74,15 @@ test('ответ потоком: события в окно, ответ в БД,
     assert.deepEqual([row.content, row.reasoning, row.status, row.error], ['Привет', 'думаю', 'done', null]);
     const deltas = events.filter(([c]) => c === 'chat:delta').map(([, p]) => [p.content, p.reasoning]);
     assert.deepEqual(deltas, [['', 'думаю'], ['При', ''], ['вет', '']]);
-    const [channel, last] = events.at(-1);
-    assert.equal(channel, 'chat:done');
+    const [, last] = events.findLast(([c]) => c === 'chat:done');
+    assert.equal(events.at(-1)?.[0], 'chats:changed', 'после ответа список перечитывается («отвечает» снят)');
     assert.deepEqual({ ...last, stats: undefined },
         { chatId: 0, messageId: assistantMessage.id, status: 'done', error: null, stats: undefined });
     assert.equal(last.stats.finish, 'stop');
     assert.ok(last.stats.context_limit > 0 && last.stats.context_used > 0);
     assert.deepEqual(row.stats, last.stats, 'статистика сохранена в БД');
     assert.deepEqual(row.steps, []);
+    assert.equal(store.getChat(0)?.title, 'Привет', 'новый чат назван по первому вопросу');
     const [body] = chatRequests(from);
     assert.match(body.messages[0].content, /^Ты полезный ассистент\.[\s\S]*У тебя есть инструменты/);
     assert.ok(body.tools.some((x) => x.function.name === 'read_file'));
@@ -220,6 +221,83 @@ test('песочница: заметка [sandbox] в шагах; при вых�
     assert.equal(Object.keys(d.containers()).length, 1);
     await chat.shutdown();
     assert.deepEqual(d.containers(), {}, 'песочница сеанса остановлена при выходе');
+});
+
+test('чаты: создать, переименовать, архив, папки, перенос; удаление папки — чаты в общую область', (t) => {
+    const { chat, store, events } = setup(t);
+    const changed = () => events.filter(([c]) => c === 'chats:changed').length;
+    const a = chat.createChat();
+    const folder = chat.createFolder();
+    assert.equal(folder.title, 'Новая папка');
+    const b = chat.createChat(folder.id);
+    assert.equal(changed(), 3);
+    chat.renameChat(a.id, '  Мой\n чат ');
+    assert.equal(store.getChat(a.id)?.title, 'Мой чат');
+    assert.throws(() => chat.renameChat(a.id, '  '), /Пустое название/);
+    assert.throws(() => chat.createChat(999), /Нет папки №999/);
+    chat.renameFolder(folder.id, 'Работа');
+    chat.moveChat(a.id, folder.id);
+    assert.deepEqual(store.listChats().filter((c) => c.folder_id === folder.id).map((c) => c.id).sort(), [a.id, b.id].sort());
+    chat.moveChat(b.id, null);
+    assert.equal(store.getChat(b.id)?.folder_id, null);
+
+    chat.archiveChat(a.id, true);
+    chat.archiveFolder(folder.id, true);
+    let tree = chat.tree();
+    assert.deepEqual([tree.folders[0].title, tree.folders[0].archived], ['Работа', true]);
+    chat.archiveChat(a.id, false); // папка в архиве — чат возвращается в общую область
+    assert.deepEqual([store.getChat(a.id)?.archived, store.getChat(a.id)?.folder_id], [false, null]);
+
+    chat.moveChat(a.id, folder.id);
+    chat.collapseFolder(folder.id, true);
+    assert.equal(store.getFolder(folder.id)?.collapsed, true);
+    chat.deleteFolder(folder.id);
+    tree = chat.tree();
+    assert.deepEqual(tree.folders, []);
+    assert.equal(store.getChat(a.id)?.folder_id, null, 'чат из удалённой папки — в общей области');
+    assert.deepEqual(tree.busy, []);
+});
+
+test('чаты: разные чаты — свои сеансы и история; удаление чата останавливает ответ и стирает переписку', async (t) => {
+    const { chat, store, done } = setup(t);
+    const other = chat.createChat();
+    llm.push(answer('ответ в нулевом'));
+    await done(chat.send(0, 'первый чат').assistantMessage.id);
+    const from = llm.requests.length;
+    llm.push(answer('ответ во втором'));
+    await done(chat.send(other.id, 'второй чат').assistantMessage.id);
+    const [body] = chatRequests(from);
+    assert.deepEqual(body.messages.slice(1).map((m) => m.content), ['второй чат'], 'переписка другого чата не видна');
+    assert.equal(chat.history(other.id).messages.length, 2);
+
+    // ответ в работе: history отдаёт текущее состояние; удаление ждёт остановки
+    llm.push({ sse: [delta({ content: 'начал…' }), delta({ content: ' и не закончил' })], delay: 3000 });
+    const hung = chat.send(other.id, 'долгий');
+    await new Promise((r) => setTimeout(r, 150));
+    const live = chat.history(other.id);
+    assert.equal(live.busy, true);
+    assert.equal(live.messages.at(-1)?.content, 'начал…');
+    assert.deepEqual(chat.tree().busy, [other.id]);
+    await chat.deleteChat(other.id);
+    assert.equal(store.getChat(other.id), null);
+    assert.equal(store.getMessage(hung.assistantMessage.id), null, 'переписка удалена');
+    assert.throws(() => chat.history(other.id), /Нет чата/);
+    assert.throws(() => chat.send(other.id, 'ещё'), /Нет чата/);
+    assert.equal(chat.sessions.has(other.id), false);
+});
+
+test('чаты: написали в архивный — он возвращается; автоназвание только у нового пустого чата', async (t) => {
+    const { chat, store, done } = setup(t);
+    const c = chat.createChat();
+    chat.archiveChat(c.id, true);
+    llm.push(answer('ок'), answer('ок'));
+    await done(chat.send(c.id, '\n\n  Как  настроить песочницу для PHP и Node, чтобы тесты шли быстрее, а образ был меньше?\nвторая строка').assistantMessage.id);
+    const row = store.getChat(c.id);
+    assert.equal(row?.archived, false);
+    assert.equal(row?.title, 'Как настроить песочницу для PHP и Node, чтобы тесты шли быс…');
+    chat.renameChat(c.id, 'Песочница');
+    await done(chat.send(c.id, 'ещё вопрос').assistantMessage.id);
+    assert.equal(store.getChat(c.id)?.title, 'Песочница');
 });
 
 test('restorable: только пары вопрос → непустой ответ, без исключённых и ошибочных', () => {

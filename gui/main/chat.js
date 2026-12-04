@@ -7,9 +7,11 @@
 import { ROOT, loadConfig } from '../../config.js';
 import { createSession } from '../../lib/app/session.js';
 import { Client, LlmError, ModelRegistry } from '../../lib/llm/index.js';
+import { DEFAULT_CHAT_TITLE } from './db.js';
 
 const FLUSH_INTERVAL_MS = 500; // как часто сохранять в БД частичный ответ
 const RESULT_PREVIEW = 1000;   // символов результата инструмента в карточке шага
+const AUTO_TITLE_MAX = 60;     // название нового чата — начало первого вопроса
 
 /**
  * @typedef {import('./db.js').Store} Store
@@ -48,6 +50,11 @@ export class ChatService {
         this.active = new Map();
         /** @type {Set<Promise<void>>} генерации в работе (ждём их при выходе) */
         this.running = new Set();
+        /** @type {Map<number, Promise<void>>} генерация по чату (удаление чата ждёт её) */
+        this.jobs = new Map();
+        /** @type {Map<number, {content: string, reasoning: string, steps: object[]}>}
+         *  ответы в работе: история при переключении чатов берёт их отсюда, а не из БД (там — раз в 0.5 с) */
+        this.live = new Map();
         /** @type {Map<number, Promise<Session>>} сеанс агента на чат — создаётся при первом вопросе */
         this.sessions = new Map();
         /** @type {Map<number, {log: (kind: string, text: string) => void, tool: (event: ToolEvent) => void}>}
@@ -62,12 +69,120 @@ export class ChatService {
         this._client = null;
     }
 
-    /** @param {number} chatId */
+    /**
+     * Чат с перепиской; ответ, который ещё генерируется, — в текущем состоянии
+     * @param {number} chatId
+     */
     history(chatId) {
-        return {
-            chat: this.store.getChat(chatId),
-            messages: this.store.listMessages(chatId),
-        };
+        const chat = this.store.requireChat(chatId);
+        const messages = this.store.listMessages(chatId).map((m) => {
+            const live = this.live.get(m.id);
+            return live === undefined ? m : { ...m, ...live, steps: [...live.steps] };
+        });
+        return { chat, messages, busy: this.active.has(chatId) };
+    }
+
+    // ---------- Список: папки и чаты ----------
+
+    /** Всё для боковой панели: папки, чаты (и архивные), какие чаты сейчас отвечают */
+    tree() {
+        return { folders: this.store.listFolders(), chats: this.store.listChats(), busy: [...this.active.keys()] };
+    }
+
+    /** @param {?number} [folderId] */
+    createChat(folderId = null) {
+        const chat = this.store.createChat({ folderId });
+        this._changed();
+        return chat;
+    }
+
+    /**
+     * @param {number} chatId
+     * @param {unknown} title
+     */
+    renameChat(chatId, title) {
+        this.store.renameChat(chatId, title);
+        this._changed();
+    }
+
+    /**
+     * @param {number} chatId
+     * @param {boolean} archived
+     */
+    archiveChat(chatId, archived) {
+        this.store.archiveChat(chatId, archived);
+        this._changed();
+    }
+
+    /**
+     * @param {number} chatId
+     * @param {?number} folderId null — в общую область
+     */
+    moveChat(chatId, folderId) {
+        this.store.moveChat(chatId, folderId);
+        this._changed();
+    }
+
+    /**
+     * Удалить чат: остановить ответ, дождаться его сохранения, закрыть сеанс агента (песочницы), удалить из БД
+     * @param {number} chatId
+     */
+    async deleteChat(chatId) {
+        this.store.requireChat(chatId);
+        this.stop(chatId);
+        await this.jobs.get(chatId)?.catch(() => {});
+        const session = this.sessions.get(chatId);
+        this.sessions.delete(chatId);
+        if (session !== undefined) {
+            await session.then((s) => s.shutdown(), () => {});
+        }
+        this.store.deleteChat(chatId);
+        this._changed();
+    }
+
+    /** @param {unknown} [title] */
+    createFolder(title) {
+        const folder = this.store.createFolder(title);
+        this._changed();
+        return folder;
+    }
+
+    /**
+     * @param {number} folderId
+     * @param {unknown} title
+     */
+    renameFolder(folderId, title) {
+        this.store.renameFolder(folderId, title);
+        this._changed();
+    }
+
+    /**
+     * @param {number} folderId
+     * @param {boolean} archived
+     */
+    archiveFolder(folderId, archived) {
+        this.store.archiveFolder(folderId, archived);
+        this._changed();
+    }
+
+    /**
+     * @param {number} folderId
+     * @param {boolean} collapsed
+     */
+    collapseFolder(folderId, collapsed) {
+        this.store.collapseFolder(folderId, collapsed);
+        this._changed();
+    }
+
+    /** Папку — удалить, её чаты — в общую область @param {number} folderId */
+    deleteFolder(folderId) {
+        this.store.deleteFolder(folderId);
+        this._changed();
+    }
+
+    /** Список в окне устарел — окно перечитает tree() */
+    _changed() {
+        this.emit('chats:changed', {});
     }
 
     /**
@@ -80,6 +195,13 @@ export class ChatService {
         const question = String(text ?? '').trim();
         if (!question) throw new Error('Пустое сообщение');
         if (this.active.has(chatId)) throw new Error('Ответ ещё генерируется');
+        const chat = this.store.requireChat(chatId);
+
+        // первый вопрос даёт название новому чату; написали в архивный — он возвращается в список
+        if (chat.title === DEFAULT_CHAT_TITLE && this.store.countMessages(chatId) === 0) {
+            this.store.renameChat(chatId, autoTitle(question));
+        }
+        if (chat.archived) this.store.archiveChat(chatId, false);
 
         const userMessage = this.store.addMessage(chatId, 'user', question);
         const assistantMessage = this.store.addMessage(chatId, 'assistant', '', { status: 'streaming', model: this._config?.model ?? null });
@@ -91,9 +213,12 @@ export class ChatService {
             .finally(() => {
                 // только свой: следующий вопрос мог уже начаться (chat:done освобождает чат раньше)
                 if (this.active.get(chatId) === controller) this.active.delete(chatId);
+                if (this.jobs.get(chatId) === job) this.jobs.delete(chatId);
                 this.running.delete(job);
             });
         this.running.add(job);
+        this.jobs.set(chatId, job);
+        this._changed(); // порядок (новые сверху), название, «отвечает»
 
         return { userMessage, assistantMessage };
     }
@@ -111,6 +236,7 @@ export class ChatService {
             /** @type {Step[]} */ steps: [], /** @type {?Stats} */ stats: null,
         };
         const started = performance.now();
+        this.live.set(messageId, state);
 
         let lastFlush = Date.now();
         const flush = () => {
@@ -186,9 +312,11 @@ export class ChatService {
         }
 
         flush();
+        this.live.delete(messageId);
         // чат свободен до события: окно по chat:done сразу даёт отправить следующий вопрос
         this.active.delete(chatId);
         this.emit('chat:done', { chatId, messageId, status: state.status, error: state.error, stats: state.stats });
+        this._changed(); // «отвечает» снят
     }
 
     /**
@@ -258,6 +386,16 @@ export function restorable(messages, exclude) {
         }
     }
     return out;
+}
+
+/**
+ * Название чата по первому вопросу: первая строка, до 60 символов
+ * @param {string} question
+ */
+export function autoTitle(question) {
+    const line = question.split('\n').find((l) => l.trim() !== '') ?? question;
+    const chars = [...line.replace(/\s+/g, ' ').trim()];
+    return chars.length > AUTO_TITLE_MAX ? chars.slice(0, AUTO_TITLE_MAX - 1).join('') + '…' : chars.join('');
 }
 
 /**

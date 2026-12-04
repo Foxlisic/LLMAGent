@@ -235,7 +235,19 @@ body.maximized .icon-restore  { display: block; }
   font-size: 11px;
 }
 
-/* Раздел «Закреплённые» и дерево */
+/* Разделы «Чаты» и «Архив», дерево папок и чатов (строит sidebar.js) */
+
+.section-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.section-head .section-toggle { flex: 1; min-width: 0; }
+
+.icon-btn-sm { width: 26px; height: 26px; border-radius: 6px; }
+
+.sidebar-pinned + .sidebar-pinned { margin-top: 8px; }
 
 .section-toggle {
   display: flex;
@@ -256,7 +268,8 @@ body.maximized .icon-restore  { display: block; }
 .chevron { transition: none; }
 
 .collapsible.collapsed > .collapsible-body { display: none; }
-.collapsible.collapsed > [data-toggle] .chevron { transform: rotate(-90deg); }
+.collapsible.collapsed > [data-toggle] .chevron,
+.collapsible.collapsed > .section-head [data-toggle] .chevron { transform: rotate(-90deg); }
 
 .tree-item {
   position: relative;
@@ -275,6 +288,65 @@ body.maximized .icon-restore  { display: block; }
 
 .tree-item:hover { background: var(--hover); }
 
+.tree-item { cursor: default; }
+.tree-item:focus-visible { outline: 2px solid var(--titlebar-bg); outline-offset: -2px; }
+.tree-item .label { flex: 1; min-width: 0; }
+
+/* чат отвечает (в т.ч. не открытый) — точка цвета акцента */
+.tree-chat.busy .dot { background: #2e9d5b; }
+
+.tree-hint {
+  padding: 4px 10px;
+  color: #aaa;
+  font-size: 12px;
+}
+
+.tree-children.tree-root { padding-left: 0; min-height: 8px; }
+
+/* перетаскивание: куда упадёт чат */
+.drop-over { background: rgba(30, 100, 200, 0.10); border-radius: 8px; }
+.tree-chat.dragging { opacity: 0.5; }
+
+.rename-input {
+  flex: 1;
+  min-width: 0;
+  padding: 1px 4px;
+  border: 1px solid var(--titlebar-bg);
+  border-radius: 4px;
+  font: inherit;
+  background: #fff;
+}
+
+/* Меню «…» */
+.menu {
+  position: fixed;
+  z-index: 100;
+  min-width: 180px;
+  max-width: 280px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+  font-size: 13.5px;
+}
+
+.menu-item {
+  display: block;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+}
+
+.menu-item:hover,
+.menu-item:focus-visible { background: var(--hover); outline: none; }
+.menu-item.danger { color: #c0392b; }
+
+.menu-text { padding: 6px 10px; color: var(--muted); }
 .tree-project .chevron { color: var(--muted); }
 
 .tree-children {
@@ -313,7 +385,17 @@ body.maximized .icon-restore  { display: block; }
 }
 
 .tree-chat.active .item-more,
-.tree-chat:hover .item-more { display: inline-flex; }
+.tree-item:hover .item-more,
+.tree-item:focus-within .item-more { display: inline-flex; }
+
+.item-more {
+  padding: 2px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+}
+
+.item-more:hover { background: rgba(0, 0, 0, 0.08); }
 
 /* Профиль */
 

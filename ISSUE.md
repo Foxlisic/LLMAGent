@@ -23,8 +23,8 @@
 - [x] 4. `lib/sandbox/`: `SandboxManager`, `ProjectExporter`, инструменты `sandbox_*`, команда `sandbox`;
       сверка с PHP на подставном docker (`spec/sandbox-parity.test.js`).
 - [x] 5. pandoc: `pandoc_convert`, `pandoc check`; сверка с PHP на подставных pandoc и docker (`spec/pandoc-parity.test.js`).
-- [ ] 6. ~~Тесты агента (`tests.json`, команда `test`)~~ — сделано (step25, сверка с PHP: `spec/test-runner.test.js`);
-      профиль `node` в песочнице (Node в образе) — чтобы модель гоняла `npm run check` в песочнице.
+- [x] 6. Тесты агента (`tests.json`, команда `test`; step25, сверка с PHP: `spec/test-runner.test.js`);
+      Node.js 22 + npm в образе песочницы (step26) — модель гоняет `npm ci` / `npm run check` проекта в песочнице.
 - [ ] 7. Сверка с PHP (тесты агента на модели в обеих версиях), README/MEMORY/INTERNALS под Node, удаление PHP.
 
 ### После удаления PHP (решение 2026-12-04, по опыту первой настоящей работы агента)

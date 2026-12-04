@@ -89,8 +89,11 @@ node cli/locai.js --root=DIR --no-memory "вопрос"   # флаги как у
   `storage/tests.json` и отчёты в `storage/test-results/`. Сверка с PHP на имитации модели: результаты,
   проверки, ход прогона и запросы к модели совпадают (`spec/test-runner.test.js`).
 
-Node-версия умеет всё, что PHP. Осталось: Node в образе песочницы, затем сверка на настоящей модели и
-удаление PHP (`ISSUE.md` § Перенос на Node.js).
+- шаг 6, часть 2 — в образе песочницы есть Node.js 22 и npm: модель может проверить JS-проект (в том числе
+  сам LocAI) командами `npm ci` (сеть `bridge`) и `npm run check`. Нужна пересборка образа (`sandbox build`).
+
+Node-версия умеет всё, что PHP. Осталось: сверка на настоящей модели и удаление PHP (`ISSUE.md` § Перенос
+на Node.js).
 
 Отличия от PHP: пароль прокси нигде не показывается (`user:***`), `stream()`/`chat()` принимают
 `{signal}` для отмены.
@@ -388,7 +391,8 @@ php bin/chat.php sandbox stop ID|all
 php bin/chat.php sandbox cleanup                     # удалить осиротевшие (их агент упал)
 ```
 
-Образ `docker/php/Dockerfile`: PHP CLI, composer, sqlite3 (+ pdo_sqlite), intl, zip, bcmath, gd (freetype, jpeg, webp), ast, xml (dom, simplexml, xmlreader, xmlwriter), git, unzip, pandoc + weasyprint + шрифты (для `pandoc_convert`; сборка падает, если пробная конвертация в html/pdf не прошла). Расширения ставятся из исходников PHP (`docker-php-ext-install`, `pecl install ast`): PHP в образе собран сам, поэтому apt-пакеты `php-gd`/`php-xml`/`php-ast` не используются — они тянули бы чужой PHP с другим `extension_dir`.
+Образ `docker/php/Dockerfile`: PHP CLI, composer, sqlite3 (+ pdo_sqlite), intl, zip, bcmath, gd (freetype, jpeg, webp), ast, xml (dom, simplexml, xmlreader, xmlwriter), git, unzip, **Node.js 22 + npm** (из официального образа `node:22-bookworm-slim`; для JS-проектов — `npm ci` и
+`npm run check` прямо в песочнице; `node_modules` в песочницу не копируется, поэтому `npm ci` нужна сеть `bridge`), pandoc + weasyprint + шрифты (для `pandoc_convert`; сборка падает, если пробная конвертация в html/pdf не прошла). Расширения ставятся из исходников PHP (`docker-php-ext-install`, `pecl install ast`): PHP в образе собран сам, поэтому apt-пакеты `php-gd`/`php-xml`/`php-ast` не используются — они тянули бы чужой PHP с другим `extension_dir`.
 
 Что задаёт `docker.json` (профиль `php`):
 - `php_versions` — разрешённые версии (первая — по умолчанию);

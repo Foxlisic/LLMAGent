@@ -254,3 +254,22 @@ test('консоль: sandbox start / exec / put / list / stop', async (t) => {
     assert.equal(usage.code, 1);
     assert.match(usage.out, /сети: {6}none по умолчанию; разрешено: none, bridge/);
 });
+
+test('образ песочницы: Node.js 22 + npm в той же песочнице, модель об этом знает', (t) => {
+    const dockerfile = fs.readFileSync(path.join(ROOT, 'docker/php/Dockerfile'), 'utf8');
+    const froms = [...dockerfile.matchAll(/^FROM (\S+)(?: AS (\w+))?$/gm)].map((m) => [m[1], m[2]]);
+    assert.deepEqual(froms, [['node:${NODE_VERSION}-bookworm-slim', 'node'], ['php:${PHP_VERSION}-cli', undefined]], 'последняя стадия — php');
+    assert.match(dockerfile, /^ARG NODE_VERSION=22$/m);
+    assert.match(dockerfile, /COPY --from=node \/usr\/local\/bin\/node /);
+    assert.match(dockerfile, /npm --version/);
+
+    const runner = new ToolRunner(new ToolRegistry(cfg.tools_file, cfg.allowed_commands), ROOT, 5);
+    new SandboxTools(managerWith(t), ROOT).register(runner);
+    assert.match(runner.hints(), /PHP CLI, composer, sqlite и Node\.js \(npm\)/);
+    assert.match(runner.hints(), /node_modules в песочницу не копируется: Node-проекту сначала нужен npm ci, а для него — сеть bridge/);
+    assert.match(runner.hints(), /npm install\/ci/);
+    const start = runner.apiTools().find((x) => x.function.name === 'sandbox_start');
+    assert.match(start?.function.description ?? '', /Node\.js\/npm/);
+    const exec = runner.apiTools().find((x) => x.function.name === 'sandbox_exec');
+    assert.match(exec?.function.description ?? '', /node\/npm/);
+});

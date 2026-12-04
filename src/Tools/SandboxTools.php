@@ -15,12 +15,13 @@ use LocAI\Sandbox\SandboxManager;
  */
 final class SandboxTools
 {
-    private const HINT = 'Песочница (sandbox_*): Docker-контейнер с PHP CLI, composer и sqlite, где копия проекта лежит '
+    private const HINT = 'Песочница (sandbox_*): Docker-контейнер с PHP CLI, composer, sqlite и Node.js (npm), где копия проекта лежит '
         . 'в /tmp/workspace. Там можно создавать и править файлы и выполнять любые команды — проект на диске '
         . 'от этого не меняется. Чтобы просто выполнить кусок кода — sandbox_run. Для работы в несколько шагов: '
         . 'sandbox_start, файлы — sandbox_put_file, команды — sandbox_exec, в конце sandbox_stop. '
-        . 'Если сеть песочницы none, интернета нет: composer require/install, curl, apt и т.п. не сработают — '
+        . 'Если сеть песочницы none, интернета нет: composer require/install, npm install/ci, curl, apt и т.п. не сработают — '
         . 'если команда упала из-за сети, сразу сообщи об этом пользователю, не ищи обходных путей. '
+        . 'node_modules в песочницу не копируется: Node-проекту сначала нужен npm ci, а для него — сеть bridge. '
         . 'Напрямую файлы проекта не меняются: правь их в песочнице, проверяй, затем переноси в проект через '
         . 'sandbox_export (только добавление и замена файлов). Удалять файлы проекта нельзя — если что-то '
         . 'нужно удалить, перечисли эти файлы пользователю в ответе. '
@@ -63,7 +64,7 @@ final class SandboxTools
         $network = count($net['allowed']) > 1
             ? 'Сети: ' . implode(', ', $net['allowed']) . ' (по умолчанию ' . $net['default'] . ').'
             : 'Сеть только ' . $net['allowed'][0] . ' — без интернета.';
-        return 'Запустить песочницу (Docker: PHP CLI, composer, sqlite) с копией проекта в /tmp/workspace '
+        return 'Запустить песочницу (Docker: PHP CLI, composer, sqlite, Node.js/npm) с копией проекта в /tmp/workspace '
             . '— чтобы выполнять и проверять код. Одна песочница за раз; если уже запущена — вернёт её id. '
             . $network;
     }
@@ -102,7 +103,7 @@ final class SandboxTools
                 . 'Чтобы запустить с другими параметрами, сначала останови её.';
         }
         $network = $info['network'] === 'none'
-            ? ' Сети нет: composer require/install, curl, apt работать не будут.'
+            ? ' Сети нет: composer require/install, npm install/ci, curl, apt работать не будут.'
             : '';
         $warnings = ($info['warnings'] ?? []) === [] ? '' : "\nВнимание: " . implode("\n", $info['warnings']);
         return "Песочница {$info['id']} запущена: PHP {$info['php']}, сеть: {$info['network']}.{$network} "

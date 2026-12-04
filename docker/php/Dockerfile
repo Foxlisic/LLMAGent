@@ -1,8 +1,14 @@
-# Песочница для PHP: CLI + composer + sqlite + pandoc (конвертация .md в PDF/HTML; этот же образ
+# Песочница для PHP: CLI + composer + sqlite + Node.js/npm + pandoc (конвертация .md в PDF/HTML; этот же образ
 # запускает pandoc_convert одноразовым контейнером — PandocTools, pandoc.mode = docker).
-# Собирается один раз: php bin/chat.php sandbox build [--php=8.3]
+# Собирается один раз: node cli/locai.js sandbox build [--php=8.3] (или php bin/chat.php sandbox build)
 
 ARG PHP_VERSION=8.3
+# Node.js — для JS-проектов в песочнице (в том числе самого LocAI: npm ci && npm run check).
+# Берём готовые node и npm из официального образа той же мажорной версии (как composer ниже):
+# без apt-репозиториев и ключей. Образ bookworm: glibc в образе php (Debian bookworm/trixie) не старее.
+ARG NODE_VERSION=22
+FROM node:${NODE_VERSION}-bookworm-slim AS node
+
 FROM php:${PHP_VERSION}-cli
 
 # PHP в официальном образе собран из исходников, поэтому apt-пакеты php-gd/php-xml/php-ast
@@ -24,7 +30,7 @@ FROM php:${PHP_VERSION}-cli
 # (тогда pandoc сам выберет движок; для PDF ему понадобится texlive-xetex/texlive-latex).
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      git unzip sqlite3 \
+      git unzip sqlite3 libstdc++6 \
       pandoc weasyprint fonts-urw-base35 fonts-liberation \
       libicu-dev libzip-dev \
       libpng-dev libjpeg-dev libfreetype-dev libwebp-dev zlib1g-dev libxml2-dev pkg-config \
@@ -59,10 +65,22 @@ RUN pandoc --version >/dev/null \
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
+# node + npm/npx (npm — это node_modules/npm, ссылки как в официальном образе); проверка на сборке
+COPY --from=node /usr/local/bin/node /usr/local/bin/node
+COPY --from=node /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
+RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+ && ln -s ../lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx \
+ && node --version \
+ && npm --version \
+ && node -e "require('node:test'); process.exit(Number(process.versions.node.split('.')[0]) >= 22 ? 0 : 1)"
+
 # Код выполняется не от root
 RUN useradd --create-home --uid 1000 sandbox
 USER sandbox
 ENV HOME=/tmp \
     COMPOSER_HOME=/tmp/.composer \
-    COMPOSER_ALLOW_SUPERUSER=0
+    COMPOSER_ALLOW_SUPERUSER=0 \
+    NPM_CONFIG_UPDATE_NOTIFIER=false \
+    NPM_CONFIG_FUND=false \
+    NPM_CONFIG_AUDIT=false
 WORKDIR /tmp/workspace

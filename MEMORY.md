@@ -59,7 +59,7 @@ Errors: `ToolFailure` → text for the model; `LlmException`/`SandboxException`/
   stubbed after the model has seen them; old turns fold at 0.6 → 0.3 of the limit, last 2 turns kept.
 - `max_tool_steps` 64 per question · tool output 8000 chars by default · `read_file` ≤ 32 KiB.
 - `MEMORY.md` ≤ `memory_max_bytes` 32768 — keep it far below; details go to `INTERNALS.md`/`ISSUE.md`.
-- Sandbox: 1 container, 512m, network `none` by default (`bridge` allowed), export ≤ 300 files / 10 MiB.
+- Sandbox (PHP + composer + sqlite + Node 22/npm): 2 containers, 512m, network `none` by default (`bridge` allowed), export ≤ 300 files / 10 MiB.
 
 ## 5. Invariants (do not break when editing)
 

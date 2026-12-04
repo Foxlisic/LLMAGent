@@ -120,7 +120,7 @@
         },
         {
             "name": "sandbox_start",
-            "description": "Запустить песочницу (Docker: PHP CLI, composer, sqlite) с копией проекта в /tmp/workspace — чтобы выполнять и проверять код. Одна песочница за раз; если уже запущена — вернёт её id. Разрешённые сети — в описании параметра network (правила в storage/docker.json).",
+            "description": "Запустить песочницу (Docker: PHP CLI, composer, sqlite, Node.js/npm) с копией проекта в /tmp/workspace — чтобы выполнять и проверять код. Одна песочница за раз; если уже запущена — вернёт её id. Разрешённые сети — в описании параметра network (правила в storage/docker.json).",
             "disabled": 0,
             "handler": "sandbox.start",
             "params": {
@@ -139,7 +139,7 @@
         },
         {
             "name": "sandbox_exec",
-            "description": "Выполнить shell-команду (sh -c) в песочнице, в папке /tmp/workspace. Можно всё: php, composer, sqlite3, создавать и править файлы (cat > file <<'EOF' ... EOF). Возвращает код выхода, stderr и stdout.",
+            "description": "Выполнить shell-команду (sh -c) в песочнице, в папке /tmp/workspace. Можно всё: php, composer, sqlite3, node/npm, создавать и править файлы (cat > file <<'EOF' ... EOF). Возвращает код выхода, stderr и stdout.",
             "disabled": 0,
             "handler": "sandbox.exec",
             "params": {

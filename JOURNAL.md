@@ -11,6 +11,12 @@
 
 ## 2026-12-04
 
+- **Перенос на Node.js, шаг 6, часть 2 (step26).** В образе песочницы — Node.js 22 и npm (стадия `node:22-bookworm-slim`
+  в `docker/php/Dockerfile`, проверка версии на сборке). Модель узнаёт об этом из подсказки и описаний
+  `sandbox_start`/`sandbox_exec` (одинаково в PHP и Node), в том числе что `node_modules` не копируется и для
+  `npm ci` нужна сеть `bridge`. Нужна пересборка образа. Проверено: `npm run check` (tsc + 132 теста),
+  `make offline`; сборка образа здесь не проверялась (нет Docker). Подробно: `doc/step26-sandbox-node.md`.
+
 - **Перенос на Node.js, шаг 6, часть 1 (step25).** Тесты агента на модели: `lib/testing/test-runner.js` 1:1 с PHP,
   `node cli/locai.js test [NAME ...] [--list]`, `make node-test`. Сверка с PHP на имитации модели и подставном
   docker: результаты, проверки, ход прогона и запросы к модели совпадают. В `ISSUE.md` записаны отложенные до

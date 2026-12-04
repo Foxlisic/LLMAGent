@@ -199,7 +199,7 @@ final class SandboxManager
 
         $log("Запускаю {$name} ({$image}, сеть: {$network})...");
         if ($network === 'bridge') {
-            $log('Сеть bridge: есть интернет — composer/apt/curl работают; '
+            $log('Сеть bridge: есть интернет — composer/npm/apt/curl работают; '
                 . 'учти, что контейнер видит и сервисы хоста, слушающие 0.0.0.0.');
         }
         $up = $this->runCompose($id, ['up', '-d', '--pull', 'never'], 120);

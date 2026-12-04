@@ -19,6 +19,7 @@
 | 23 | [step23-node-sandbox.md](step23-node-sandbox.md) | Итерация 4: песочница — `SandboxManager`, перенос в проект, `sandbox_*`, команда `sandbox` |
 | 24 | [step24-node-pandoc.md](step24-node-pandoc.md) | Итерация 5: `pandoc_convert`, `pandoc check`; `max_containers` 2 |
 | 25 | [step25-node-tests.md](step25-node-tests.md) | Итерация 6, часть 1: тесты агента на модели — `TestRunner`, команда `test` |
+| 26 | [step26-sandbox-node.md](step26-sandbox-node.md) | Итерация 6, часть 2: Node.js 22 + npm в образе песочницы |
 
 ## Шаблон
 

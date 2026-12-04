@@ -1,6 +1,7 @@
 // @ts-check
 // Логика чата окна: история из БД → агент (тот же, что в консоли: инструменты, песочница, память) →
-// поток в окно + сохранение в БД. Шаги агента ([tool], [sandbox], [context]) идут в «Размышления» ответа.
+// поток в окно + сохранение в БД. Шаги агента (инструменты, песочница, контекст) — отдельным списком steps
+// ответа (событие chat:step), итог ответа — статистикой stats (время, токены, контекст).
 // Без Electron — его подключает main.js (emit = рассылка в окна), поэтому сервис тестируется в Node.
 
 import { ROOT, loadConfig } from '../../config.js';
@@ -8,12 +9,20 @@ import { createSession } from '../../lib/app/session.js';
 import { Client, LlmError, ModelRegistry } from '../../lib/llm/index.js';
 
 const FLUSH_INTERVAL_MS = 500; // как часто сохранять в БД частичный ответ
+const RESULT_PREVIEW = 1000;   // символов результата инструмента в карточке шага
 
 /**
  * @typedef {import('./db.js').Store} Store
  * @typedef {import('./db.js').MessageRow} MessageRow
  * @typedef {import('../../lib/app/session.js').Session} Session
  * @typedef {(channel: string, payload: object) => void} Emit
+ * @typedef {import('../../lib/app/session.js').ToolEvent} ToolEvent
+ * @typedef {{id: string, kind: 'tool', name: string, label: string, brief: string, status: 'running'|'ok'|'error',
+ *   summary: string, args: string, result: string, truncated: boolean}} ToolStep
+ * @typedef {{id: string, kind: 'sandbox'|'context', text: string}} NoteStep
+ * @typedef {ToolStep|NoteStep} Step
+ * @typedef {{seconds: number, finish: ?string, prompt_tokens: ?number, completion_tokens: ?number, tps: ?number,
+ *   context_used: number, context_limit: number, context_pct: number, compacted: number}} Stats
  * @typedef {object} ChatOptions
  * @property {() => Record<string, any>} [settings] настройки агента (по умолчанию — storage/ ask + выбранная модель)
  * @property {string} [baseDir]  корень LocAI (Dockerfile песочницы)
@@ -41,7 +50,8 @@ export class ChatService {
         this.running = new Set();
         /** @type {Map<number, Promise<Session>>} сеанс агента на чат — создаётся при первом вопросе */
         this.sessions = new Map();
-        /** @type {Map<number, (kind: string, text: string) => void>} куда пишут шаги агента текущего ответа */
+        /** @type {Map<number, {log: (kind: string, text: string) => void, tool: (event: ToolEvent) => void}>}
+         *  куда пишут шаги агента текущего ответа */
         this.sinks = new Map();
         this._settings = opts.settings ?? defaultSettings;
         this._baseDir = opts.baseDir ?? ROOT;
@@ -96,7 +106,11 @@ export class ChatService {
      * @param {AbortController} controller
      */
     async generate(chatId, question, userId, messageId, controller) {
-        const state = { content: '', reasoning: '', status: 'streaming', /** @type {?string} */ error: null };
+        const state = {
+            content: '', reasoning: '', status: 'streaming', /** @type {?string} */ error: null,
+            /** @type {Step[]} */ steps: [], /** @type {?Stats} */ stats: null,
+        };
+        const started = performance.now();
 
         let lastFlush = Date.now();
         const flush = () => {
@@ -122,17 +136,44 @@ export class ChatService {
             this.emit('chat:delta', { chatId, messageId, content, reasoning });
             if (Date.now() - lastFlush > FLUSH_INTERVAL_MS) flush();
         };
-        // Шаги агента — строками в «Размышления»: [tool] read_file {...} → 120 симв.
-        this.sinks.set(chatId, (kind, text) => {
+        // Шаги агента — отдельным списком: вызов инструмента сразу (running), потом с итогом (тот же id)
+        /** @param {Step} step */
+        const upsert = (step) => {
             breakBeforeText = true;
-            const lead = state.reasoning !== '' && !state.reasoning.endsWith('\n') ? '\n' : '';
-            push('', `${lead}[${kind}] ${text}\n`);
+            const i = state.steps.findIndex((s) => s.id === step.id);
+            if (i < 0) state.steps.push(step); else state.steps[i] = step;
+            this.emit('chat:step', { chatId, messageId, step });
+            if (Date.now() - lastFlush > FLUSH_INTERVAL_MS) flush();
+        };
+        let calls = 0;
+        /** @type {Map<string, string>} id вызова от модели → id шага (у модели id может не быть или повторяться) */
+        const ids = new Map();
+        this.sinks.set(chatId, {
+            log: (kind, text) => {
+                // tool — приходит структурно через tool(); здесь только песочница и контекст
+                if (kind === 'sandbox' || kind === 'context') upsert({ id: `n${state.steps.length}`, kind, text });
+            },
+            tool: (event) => {
+                let id = ids.get(event.id);
+                if (event.phase === 'start' || id === undefined) {
+                    id = `t${++calls}`;
+                    ids.set(event.id, id);
+                }
+                const result = event.result ?? '';
+                upsert({
+                    id, kind: 'tool', name: event.name, label: event.label, brief: event.brief,
+                    status: event.phase === 'start' ? 'running' : event.error ? 'error' : 'ok',
+                    summary: event.summary ?? '', args: event.args,
+                    result: [...result].slice(0, RESULT_PREVIEW).join(''), truncated: [...result].length > RESULT_PREVIEW,
+                });
+            },
         });
 
         try {
             const session = await this.session(chatId, [userId, messageId]);
             const response = await session.agent.ask(question, push, { signal: controller.signal });
             state.status = controller.signal.aborted || response.finishReason === 'stopped' ? 'stopped' : 'done';
+            state.stats = answerStats(response, session.agent, (performance.now() - started) / 1000);
         } catch (err) {
             if (controller.signal.aborted) {
                 state.status = 'stopped';
@@ -147,7 +188,7 @@ export class ChatService {
         flush();
         // чат свободен до события: окно по chat:done сразу даёт отправить следующий вопрос
         this.active.delete(chatId);
-        this.emit('chat:done', { chatId, messageId, status: state.status, error: state.error });
+        this.emit('chat:done', { chatId, messageId, status: state.status, error: state.error, stats: state.stats });
     }
 
     /**
@@ -168,7 +209,8 @@ export class ChatService {
                 const session = await createSession(config, this._client, {
                     root: this._root ?? config.tools_root ?? process.cwd(),
                     baseDir: this._baseDir,
-                    log: (kind, text) => this.sinks.get(chatId)?.(kind, text),
+                    log: (kind, text) => this.sinks.get(chatId)?.log(kind, text),
+                    onTool: (event) => this.sinks.get(chatId)?.tool(event),
                 });
                 session.agent.restoreHistory(restorable(this.store.listMessages(chatId), exclude));
                 return session;
@@ -216,6 +258,32 @@ export function restorable(messages, exclude) {
         }
     }
     return out;
+}
+
+/**
+ * Статистика ответа: время всего ответа (с инструментами), токены и скорость — последнего запроса к модели
+ * (как в консоли), занятость контекста после ответа.
+ * @param {import('../../lib/llm/response.js').Response} response
+ * @param {{contextUsed(): number, contextLimit(): number, compactedChars(): number}} agent
+ * @param {number} seconds
+ * @returns {Stats}
+ */
+export function answerStats(response, agent, seconds) {
+    const prompt = response.usage.prompt_tokens ?? null;
+    const completion = response.usage.completion_tokens ?? null;
+    const used = Math.round(agent.contextUsed());
+    const limit = agent.contextLimit();
+    return {
+        seconds: Math.round(seconds * 10) / 10,
+        finish: response.finishReason,
+        prompt_tokens: prompt,
+        completion_tokens: completion,
+        tps: completion !== null && response.seconds > 0 ? Math.round((completion / response.seconds) * 10) / 10 : null,
+        context_used: used,
+        context_limit: limit,
+        context_pct: limit > 0 ? Math.round((used / limit) * 100) : 0,
+        compacted: agent.compactedChars(),
+    };
 }
 
 /**

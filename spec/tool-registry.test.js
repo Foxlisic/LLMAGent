@@ -40,6 +40,9 @@ test('validate: имя, описание, disabled, программа, плей
     assert.deepEqual(v({ name: 'x1', description: 'd', handler: 'evil.run', command: ['ls'] }), [
         `Неизвестный обработчик «evil.run». Есть: ${HANDLERS.join(', ')}`, 'Нужно что-то одно: command или handler']);
     assert.deepEqual(v({ name: 'x1', description: 'd', handler: 'doc.outline', params: { p: { type: 'path' } } }), [], 'у обработчика параметры не в команде');
+    const outline = { name: 'x1', description: 'd', handler: 'doc.outline', params: { p: { type: 'path' } } };
+    assert.deepEqual(v({ ...outline, label: 'Оглавление', brief: '"{p}"[, {q}]' }), ['brief: нет параметра «q»']);
+    assert.deepEqual(v({ ...outline, label: 5, brief: [] }), ['label: строка', 'brief: строка']);
 });
 
 test('save / rename / remove / setEnabled пишут файл атомарно', (t) => {

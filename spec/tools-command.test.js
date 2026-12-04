@@ -75,6 +75,15 @@ test('edit: Enter оставляет значения, переименован�
     assert.equal((await cmd(registry, ['edit', 'nope'])).code, 1);
 });
 
+test('label/brief: видны в list, переживают edit', async (t) => {
+    const { registry } = registryWith(t, BASIC.map((x) => (x.name === 'read_file' ? { ...x, label: 'Чтение файла', brief: '"{path}"' } : x)));
+    assert.match((await cmd(registry, ['list'])).text, /\nread_file\n  Прочитать файл\n  в окне:   \[Чтение файла\] "\{path\}"\n/);
+    const r = await cmd(registry, ['edit', 'read_file'], ['', 'Файл целиком', '', '', '', '', '', '', '', 'y'].join('\n') + '\n');
+    assert.equal(r.code, 0, r.text);
+    assert.deepEqual([registry.get('read_file')?.description, registry.get('read_file')?.label, registry.get('read_file')?.brief],
+        ['Файл целиком', 'Чтение файла', '"{path}"']);
+});
+
 test('remove (с подтверждением), enable/disable, справка', async (t) => {
     const { registry } = registryWith(t, BASIC);
     assert.match((await cmd(registry, ['remove', 'search'], '\n')).text, /Отменено/);

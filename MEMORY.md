@@ -25,7 +25,8 @@ Until 2026-12-04 the agent was PHP (history: `doc/step19…step28`).
 | `cli/locai.js` | CLI: flags, subcommands, REPL, tool/sandbox/pandoc wiring, stats, exit/signal cleanup |
 | `cli/{tools,sandbox,pandoc,test}-command.js`, `cli/output.js` | subcommands; console output helpers |
 | `lib/app/session.js` | `createSession()` — agent + memory + tools + pandoc + sandbox, shared by CLI and GUI (order = prompt text) |
-| `gui/main/{main,chat,db}.js` | Electron window + IPC (ESM) / chat on the agent, agent steps → «Размышления» / SQLite chats (`storage/db/agent-ask.db`) |
+| `gui/main/{main,chat,db}.js` | Electron window + IPC (ESM) / chat on the agent, agent steps → `steps` + `stats` (`chat:step`) / SQLite chats (`storage/db/agent-ask.db`, v2) |
+| `lib/tools/brief.js` | window line for a tool call: `describeCall` (`label`, `brief` template), `resultSummary` |
 | `gui/preload/preload.cjs`, `gui/renderer/` | IPC bridge (CJS) / window UI from StrataChat (keep its look) |
 | `lib/llm/client.js` | HTTP to `/v1/chat/completions`: `chat()`/`stream()` (SSE), tool_calls stitching, SOCKS5, `{signal}` |
 | `lib/llm/model-registry.js` | `storage/llm.json` + selected model (`config.json` `"model"`) + env → client config |

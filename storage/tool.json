@@ -3,6 +3,8 @@
         {
             "name": "search",
             "description": "Поиск по файлам проекта (ripgrep). Возвращает строки вида файл:номер_строки:текст. Не больше 20 совпадений на файл; длинные строки укорачиваются.",
+            "label": "Поиск",
+            "brief": "\"{pattern}\"[ в \"{path}\"]",
             "disabled": 0,
             "command": ["rg", "--line-number", "--no-heading", "--color", "never", "--max-count", "20", "--max-columns", "300", "--max-columns-preview", "--", "{pattern}", "{path}"],
             "params": {
@@ -23,6 +25,8 @@
         {
             "name": "read_file",
             "description": "Прочитать небольшой текстовый файл целиком. Большие файлы не открывает — для них используй поиск по файлу.",
+            "label": "Чтение файла",
+            "brief": "\"{path}\"",
             "disabled": 0,
             "command": ["cat", "--", "{path}"],
             "params": {
@@ -38,6 +42,8 @@
         {
             "name": "head_file",
             "description": "Первые N строк файла. Подходит для больших файлов, которые нельзя прочитать целиком.",
+            "label": "Начало файла",
+            "brief": "\"{path}\"[, {lines} стр.]",
             "disabled": 0,
             "command": ["head", "-n", "{lines}", "--", "{path}"],
             "params": {
@@ -58,6 +64,8 @@
         {
             "name": "tail_file",
             "description": "Последние N строк файла. Подходит для больших файлов и логов.",
+            "label": "Конец файла",
+            "brief": "\"{path}\"[, {lines} стр.]",
             "disabled": 0,
             "command": ["tail", "-n", "{lines}", "--", "{path}"],
             "params": {
@@ -78,6 +86,8 @@
         {
             "name": "count_lines",
             "description": "Размер файла: число строк, слов и байт (wc). Помогает решить, читать файл целиком или частями.",
+            "label": "Подсчёт строк",
+            "brief": "\"{path}\"",
             "disabled": 0,
             "command": ["wc", "-l", "-w", "-c", "--", "{path}"],
             "params": {
@@ -92,6 +102,8 @@
         {
             "name": "list_dir",
             "description": "Содержимое папки: файлы и подпапки с размерами (ls).",
+            "label": "Содержимое директории",
+            "brief": "[\"{path}\"]",
             "disabled": 0,
             "command": ["ls", "-lA", "--group-directories-first", "--", "{path}"],
             "params": {
@@ -107,6 +119,8 @@
         {
             "name": "file_type",
             "description": "Тип файла: текст, бинарный, кодировка и т.п. (file).",
+            "label": "Тип файла",
+            "brief": "\"{path}\"",
             "disabled": 0,
             "command": ["file", "--", "{path}"],
             "params": {
@@ -121,6 +135,8 @@
         {
             "name": "sandbox_start",
             "description": "Запустить песочницу (Docker: PHP CLI, composer, sqlite, Node.js/npm) с копией проекта в /tmp/workspace — чтобы выполнять и проверять код. Одна песочница за раз; если уже запущена — вернёт её id. Разрешённые сети — в описании параметра network (правила в storage/docker.json).",
+            "label": "Запуск песочницы",
+            "brief": "[PHP {php}][, сеть {network}]",
             "disabled": 0,
             "handler": "sandbox.start",
             "params": {
@@ -140,6 +156,8 @@
         {
             "name": "sandbox_exec",
             "description": "Выполнить shell-команду (sh -c) в песочнице, в папке /tmp/workspace. Можно всё: php, composer, sqlite3, node/npm, rg, создавать и править файлы (cat > file <<'EOF' ... EOF). Возвращает код выхода, stderr и stdout.",
+            "label": "Команда в песочнице",
+            "brief": "\"{command}\"",
             "disabled": 0,
             "handler": "sandbox.exec",
             "params": {
@@ -164,6 +182,8 @@
         {
             "name": "sandbox_stop",
             "description": "Остановить и удалить песочницу со всеми изменениями в ней.",
+            "label": "Остановка песочницы",
+            "brief": "[{id}]",
             "disabled": 0,
             "handler": "sandbox.stop",
             "params": {
@@ -178,6 +198,8 @@
         {
             "name": "sandbox_put_file",
             "description": "Записать файл в песочницу (создаёт папки). Удобнее, чем cat с heredoc, для кода и данных любого размера до 1 МБ.",
+            "label": "Файл в песочницу",
+            "brief": "\"{path}\"",
             "disabled": 0,
             "handler": "sandbox.put_file",
             "params": {
@@ -202,6 +224,8 @@
         {
             "name": "sandbox_run",
             "description": "Выполнить код одним вызовом: записать его в файл и запустить. Если песочница уже запущена — в ней, иначе во временной, которая сразу останавливается. Возвращает код выхода, stderr и stdout.",
+            "label": "Запуск кода в песочнице",
+            "brief": "[\"{filename}\"][ → \"{command}\"]",
             "disabled": 0,
             "handler": "sandbox.run",
             "params": {
@@ -237,6 +261,8 @@
         {
             "name": "sandbox_export",
             "description": "Перенести файл или папку из песочницы в проект (на диск): только добавление новых и замена существующих файлов, ничего не удаляет. Используй после того, как изменения проверены в песочнице.",
+            "label": "Перенос в проект",
+            "brief": "\"{path}\"[ → \"{dest}\"]",
             "disabled": 0,
             "handler": "sandbox.export",
             "params": {
@@ -261,6 +287,8 @@
         {
             "name": "doc_outline",
             "description": "Оглавление .md-файла: заголовки с номерами строк и размером каждого раздела. Смотри его вместо чтения документации целиком.",
+            "label": "Чтение оглавления",
+            "brief": "\"{path}\"",
             "disabled": 0,
             "handler": "doc.outline",
             "params": {
@@ -275,6 +303,8 @@
         {
             "name": "doc_section",
             "description": "Прочитать один раздел .md-файла (с подразделами) по заголовку или номеру строки из doc_outline.",
+            "label": "Чтение раздела",
+            "brief": "\"{path}\"[ § \"{heading}\"][, стр. {line}]",
             "disabled": 0,
             "handler": "doc.section",
             "params": {
@@ -299,6 +329,8 @@
         {
             "name": "note",
             "description": "Сохранить заметку: короткую выжимку из прочитанного (факты, имена, пути, строки, решения), которая понадобится дальше. Большие результаты инструментов после просмотра убираются из контекста — заметки остаются.",
+            "label": "Заметка",
+            "brief": "\"{text}\"",
             "disabled": 0,
             "handler": "agent.note",
             "params": {
@@ -313,6 +345,8 @@
         {
             "name": "pandoc_convert",
             "description": "Конвертировать .md-файлы проекта в PDF или HTML (pandoc в изолированном контейнере). Вызывать только по явной просьбе пользователя.",
+            "label": "Конвертация документа",
+            "brief": "\"{paths}\"[ → {format}]",
             "disabled": 0,
             "handler": "pandoc.convert",
             "params": {
@@ -342,6 +376,8 @@
         {
             "name": "read_chat_message",
             "description": "Полный текст сообщения диалога по номеру #N — свёрнутого в сводку или убранного из контекста (пометка «Убрано из контекста #N»). Длинное отдаётся частями.",
+            "label": "Чтение сообщения",
+            "brief": "#{id}[, с {offset}]",
             "disabled": 0,
             "handler": "agent.read_message",
             "params": {
@@ -361,6 +397,8 @@
         {
             "name": "search_chat",
             "description": "Поиск по всем сообщениям текущего диалога, включая свёрнутые: номера #N и фрагменты вокруг совпадения.",
+            "label": "Поиск по диалогу",
+            "brief": "\"{query}\"",
             "disabled": 0,
             "handler": "agent.search_chat",
             "params": {
@@ -375,6 +413,8 @@
         {
             "name": "memory_update",
             "description": "Изменить раздел MEMORY.md (память проекта), ISSUE.md (задачи и замечания), JOURNAL.md (журнал) или INTERNALS.md (подробности для правок кода): заменить тело раздела, дописать в конец или начало, создать новый раздел. Правки памяти действуют со следующего сеанса.",
+            "label": "Правка памяти",
+            "brief": "[{file}: ]{mode}[ § \"{heading}\"][, стр. {line}]",
             "disabled": 0,
             "handler": "memory.update",
             "params": {

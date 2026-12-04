@@ -25,6 +25,7 @@
 | 29 | [step29-steps-context-reasoning.md](step29-steps-context-reasoning.md) | N1–N3: без лимита шагов по умолчанию; модель видит занятый контекст; уровень рассуждений на модель (`--reasoning`, `/think`) |
 | 30 | [step30-gui.md](step30-gui.md) | Окно StrataChat перенесено в ask (`gui/`), отвечает агент; общий сеанс `lib/app/session.js` для CLI и GUI |
 | 31 | [step31-gui-ui.md](step31-gui-ui.md) | Окно: Agent Ask / Нейроагент, БД в `storage/db/`, кнопки под полем ввода, шрифт +25%, без анимаций, Markdown ≤ 3 раз/с, подсветка кода |
+| 32 | [step32-gui-steps.md](step32-gui-steps.md) | Окно: шаги агента отдельным блоком с краткой записью (`label`/`brief` в `tool.json`), карточки с аргументами и результатом, статистика ответа, БД v2; шрифт +20%, лента шире на 20% |
 
 ## Шаблон
 

@@ -27,6 +27,8 @@ when you change the corresponding part. Values here may lag behind the code — 
   chars, truncation at a line boundary + «Сузь запрос» · `read_file` `max_file_bytes` 32768 · name
   `^[a-z][a-z0-9_]{1,40}$`, `max_output_chars >= 100`, `command` xor `handler`, `{param}` ↔ params 1:1, program
   from `allowed_commands` (`ToolRegistry.validate()`). `tool.json` is saved with each `command` on one line.
+  `label` / `brief` are window-only (never in `apiTools()`, so goldens do not change); `validate()` checks they are
+  strings and that every `{param}` of `brief` exists.
 - Active by default: `search`, `read_file`, `head_file`, `tail_file`, `count_lines`, `list_dir`, `file_type`,
   `doc_outline`, `doc_section`, `note`, `read_chat_message`, `search_chat`, `memory_update`, `pandoc_convert`,
   `sandbox_start|exec|stop|put_file|run|export`. `handler` tools are visible only if registered
@@ -86,15 +88,23 @@ registration before the agent starts.
   for saves, stop sandboxes) → `store.close()` → `app.exit(0)`. Preload must be CommonJS (`preload.cjs`, sandboxed).
 - `gui/main/chat.js` — `ChatService` without Electron imports (tested in `spec/gui-chat.test.js` with a real
   `node:sqlite` Store): one `Session` per chat, created on the first question; `restorable()` rebuilds the agent
-  history from DB pairs user → non-empty, non-error answer (new messages excluded). Agent steps via the session
-  `log` → `[kind] text` lines in `reasoning`; answer text after a tool step starts on a new paragraph.
+  history from DB pairs user → non-empty, non-error answer (new messages excluded). Agent steps are a separate
+  `steps` list (`chat:step`, upsert by `id`), not in `reasoning`: tool calls come from `createSession({onTool})`
+  (`BaseAgent.onToolStart` → `running`, `onTool` → `ok`/`error`, same model call id; step ids are our own
+  `t1, t2…` because model ids may be empty or repeat), `label`/`brief` from `lib/tools/brief.js`, result preview
+  ≤ 1000 chars; sandbox/context notes come from the session `log` (`kind` tool there is ignored — CLI keeps its
+  `[tool]` line). `answerStats()` — whole-answer seconds; tokens/tps of the **last** model request (like the CLI
+  footer); context used/limit/% after the answer. DB v2 adds `messages.steps` (JSON, default `[]`) and
+  `messages.stats` (JSON or NULL); `Store` returns them parsed. Answer text after a tool step starts on a new
+  paragraph.
   `active` is cleared **before** `chat:done` (the window may send the next question right away), and the job's
   `.finally` deletes only its own controller.
 - `gui/renderer/` — StrataChat layout (change its look only on request). UI rules from the user: **no UI
   animations** (sidebar, scrolling, chevrons — instant; only the streaming text and its cursor are live);
   Markdown re-render ≤ every `RENDER_INTERVAL_MS` 333 ms (reasoning/agent steps are appended as text at once);
   code highlighting (`markdown.js`, highlight.js) only for **closed** fences (`token.closed` from `walkTokens`:
-  closing ``` in `raw`) or with `{final: true}` (history, `chat:done`), cached (200 blocks); `--chat-scale` (1.25)
+  closing ``` in `raw`) or with `{final: true}` (history, `chat:done`), cached (200 blocks); `--chat-scale` (1.2;
+  `.messages` 864px, `.composer-area` 922px)
   scales chat/composer fonts; `#btn-scroll-down` visible only when the list overflows and is not at the bottom;
   `#notice` is kept hidden for future model/core notices; voice/mic buttons are disabled placeholders. Vendor
   libs (`marked`, `DOMPurify`, `highlight.min.js` + `highlight.css` from `@highlightjs/cdn-assets`) are copied by

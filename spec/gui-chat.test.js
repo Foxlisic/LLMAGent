@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
 import { loadConfig } from '../config.js';
 import { ChatService, restorable } from '../gui/main/chat.js';
 import { Store } from '../gui/main/db.js';
@@ -73,22 +74,78 @@ test('ответ потоком: события в окно, ответ в БД,
     assert.deepEqual([row.content, row.reasoning, row.status, row.error], ['Привет', 'думаю', 'done', null]);
     const deltas = events.filter(([c]) => c === 'chat:delta').map(([, p]) => [p.content, p.reasoning]);
     assert.deepEqual(deltas, [['', 'думаю'], ['При', ''], ['вет', '']]);
-    assert.deepEqual(events.at(-1), ['chat:done', { chatId: 0, messageId: assistantMessage.id, status: 'done', error: null }]);
+    const [channel, last] = events.at(-1);
+    assert.equal(channel, 'chat:done');
+    assert.deepEqual({ ...last, stats: undefined },
+        { chatId: 0, messageId: assistantMessage.id, status: 'done', error: null, stats: undefined });
+    assert.equal(last.stats.finish, 'stop');
+    assert.ok(last.stats.context_limit > 0 && last.stats.context_used > 0);
+    assert.deepEqual(row.stats, last.stats, 'статистика сохранена в БД');
+    assert.deepEqual(row.steps, []);
     const [body] = chatRequests(from);
     assert.match(body.messages[0].content, /^Ты полезный ассистент\.[\s\S]*У тебя есть инструменты/);
     assert.ok(body.tools.some((x) => x.function.name === 'read_file'));
     assert.deepEqual(body.messages.slice(1), [{ role: 'user', content: 'Привет' }]);
 });
 
-test('шаги агента — в «Размышления»: [tool] с итогом; текст после шага — с новой строки', async (t) => {
-    const { chat, store, done } = setup(t);
-    llm.push(call('c1', 'read_file', { path: 'hello.txt' }, 'Смотрю файл.'), answer('В файле приветствие.'));
+test('шаги агента — отдельно от «Размышлений»: краткая запись, start → done; текст после шага — с новой строки', async (t) => {
+    const { chat, store, events, done } = setup(t);
+    llm.push(call('c1', 'read_file', { path: 'hello.txt' }, 'Смотрю файл.'),
+        call('c2', 'read_file', { path: 'nope.txt' }), answer('В файле приветствие.'));
     const { assistantMessage } = chat.send(0, 'что в hello.txt?');
     await done(assistantMessage.id);
     const row = store.getMessage(assistantMessage.id);
     assert.equal(row.content, 'Смотрю файл.\n\nВ файле приветствие.');
-    assert.equal(row.reasoning, '[tool] read_file {"path":"hello.txt"} → 16 симв.\n');
+    assert.equal(row.reasoning, '', 'шаги в «Размышления» больше не пишутся');
     assert.equal(row.status, 'done');
+    const ok = {
+        id: 't1', kind: 'tool', name: 'read_file', label: 'Чтение файла', brief: '"hello.txt"', status: 'ok',
+        summary: '16 симв.', args: '{"path":"hello.txt"}', result: 'привет из файла\n', truncated: false,
+    };
+    assert.equal(row.steps.length, 2);
+    assert.deepEqual(row.steps[0], ok);
+    assert.equal(row.steps[1].status, 'error');
+    assert.equal(row.steps[1].brief, '"nope.txt"');
+    assert.match(row.steps[1].summary, /^Ошибка:/);
+    const steps = events.filter(([c]) => c === 'chat:step').map(([, p]) => [p.step.id, p.step.status]);
+    assert.deepEqual(steps, [['t1', 'running'], ['t1', 'ok'], ['t2', 'running'], ['t2', 'error']]);
+});
+
+test('шаги: длинный результат — в карточке начало; одинаковые id вызовов от модели не сливаются', async (t) => {
+    const { chat, store, root, done } = setup(t);
+    fs.writeFileSync(path.join(root, 'big.txt'), 'я'.repeat(1500));
+    llm.push({
+        sse: [delta({ tool_calls: [
+            { index: 0, id: 'x', type: 'function', function: { name: 'read_file', arguments: '{"path":"big.txt"}' } },
+            { index: 1, id: 'x', type: 'function', function: { name: 'list_dir', arguments: '{}' } },
+        ] }, 'tool_calls')],
+    }, answer('готово'));
+    const { assistantMessage } = chat.send(0, 'читай');
+    await done(assistantMessage.id);
+    const [big, dir] = store.getMessage(assistantMessage.id).steps;
+    assert.equal(big.result, 'я'.repeat(1000));
+    assert.equal(big.truncated, true);
+    assert.equal(big.summary, '1500 симв.');
+    assert.deepEqual([dir.id, dir.label, dir.brief, dir.status], ['t2', 'Содержимое директории', '"."', 'ok']);
+});
+
+test('БД v1 → v2: старые сообщения получают пустые steps и stats = null', (t) => {
+    const dir = tmpDir(t, 'locai-gui-db-');
+    const file = path.join(dir, 'old.db');
+    const old = new DatabaseSync(file);
+    old.exec(`CREATE TABLE chats (id INTEGER PRIMARY KEY, title TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+        CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+          role TEXT NOT NULL, content TEXT NOT NULL DEFAULT '', reasoning TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'done',
+          error TEXT, model TEXT, created_at INTEGER NOT NULL);
+        CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        INSERT INTO chats VALUES (0, 'Новый чат', 1, 1);
+        INSERT INTO messages (chat_id, role, content, created_at) VALUES (0, 'assistant', 'старый ответ', 1);
+        PRAGMA user_version = 1;`);
+    old.close();
+    const store = new Store(file);
+    t.after(() => store.close());
+    const [m] = store.listMessages(0);
+    assert.deepEqual([m.content, m.steps, m.stats], ['старый ответ', [], null]);
 });
 
 test('после перезапуска агент получает переписку из БД (пары с ответом; ошибочные — нет)', async (t) => {
@@ -149,22 +206,24 @@ test('следующий вопрос сразу после chat:done: «Сто�
     assert.equal(store.getMessage(second.assistantMessage.id).status, 'stopped');
 });
 
-test('песочница: [sandbox] в «Размышлениях»; при выходе песочницы сеанса останавливаются', async (t) => {
+test('песочница: заметка [sandbox] в шагах; при выходе песочницы сеанса останавливаются', async (t) => {
     const d = fakeDocker(t);
     const { chat, store, done } = setup(t, { sandboxDir: d.sandboxDir });
     llm.push(call('s1', 'sandbox_start', {}), answer('Песочница запущена.'));
     const { assistantMessage } = chat.send(0, 'запусти песочницу');
     await done(assistantMessage.id);
     const row = store.getMessage(assistantMessage.id);
-    assert.match(row.reasoning, /\[sandbox\] Запускаю locai-sb-[a-f0-9]{6}/);
-    assert.match(row.reasoning, /\[tool\] sandbox_start \{\} → \d+ симв\.\n$/);
+    const [tool, note] = row.steps; // заметка песочницы — по ходу вызова, карточка вызова — выше неё
+    assert.deepEqual([note.id, note.kind], ['n1', 'sandbox']);
+    assert.match(note.text, /^Запускаю locai-sb-[a-f0-9]{6}/);
+    assert.deepEqual([tool.label, tool.brief, tool.status], ['Запуск песочницы', '', 'ok']);
     assert.equal(Object.keys(d.containers()).length, 1);
     await chat.shutdown();
     assert.deepEqual(d.containers(), {}, 'песочница сеанса остановлена при выходе');
 });
 
 test('restorable: только пары вопрос → непустой ответ, без исключённых и ошибочных', () => {
-    const m = (id, role, content, status = 'done') => ({ id, chat_id: 0, role, content, reasoning: '', status, error: null, model: null, created_at: 0 });
+    const m = (id, role, content, status = 'done') => ({ id, chat_id: 0, role, content, reasoning: '', status, error: null, model: null, created_at: 0, steps: [], stats: null });
     const rows = [
         m(1, 'user', 'a'), m(2, 'assistant', 'A'),
         m(3, 'user', 'b'), m(4, 'assistant', '', 'stopped'),

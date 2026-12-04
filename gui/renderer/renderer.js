@@ -63,7 +63,7 @@ let streamingId = null;         // id ответа, который сейчас 
 
 // Сырой Markdown ответов, которые сейчас приходят потоком: messageId -> текст.
 // Перерисовка Markdown — не чаще RENDER_INTERVAL_MS (≈3 раза в секунду), а не на каждый кусок: бережём CPU.
-// Размышления и шаги агента дописываются сразу (это просто текст).
+// Размышления и шаги агента дописываются сразу (это просто текст / карточки).
 const RENDER_INTERVAL_MS = 333;
 const rawText = new Map();
 const dirty = new Set();
@@ -114,6 +114,12 @@ function renderMessage(m) {
     reasoning.append(el('summary', null, 'Размышления'), el('div', 'message-reasoning-text', m.reasoning));
     reasoning.hidden = !m.reasoning;
     node.append(reasoning);
+
+    // шаги агента видны всегда, даже при свёрнутых «Размышлениях»
+    const steps = el('div', 'message-steps');
+    for (const step of m.steps ?? []) steps.append(renderStep(step));
+    steps.hidden = steps.childElementCount === 0;
+    node.append(steps);
   }
 
   if (m.role === 'assistant') {
@@ -125,7 +131,91 @@ function renderMessage(m) {
     node.append(el('div', 'message-text', m.content));
   }
   setStatus(node, m.status, m.error);
+  if (m.stats) setStats(node, m.stats);
   return node;
+}
+
+// ---------- Шаги агента (G3) ----------
+// Инструмент: свёрнутая карточка «[Чтение оглавления] "ISSUE.md" → 303 симв.», внутри — аргументы и результат.
+// Песочница и контекст — строка-заметка.
+
+const STEP_KIND = { sandbox: 'Песочница', context: 'Контекст' };
+
+function renderStep(step) {
+  if (step.kind !== 'tool') {
+    const note = el('div', 'step step-note', `[${STEP_KIND[step.kind] ?? step.kind}] ${step.text}`);
+    note.dataset.step = step.id;
+    return note;
+  }
+  const card = el('details', `step step-tool step-${step.status}`);
+  card.dataset.step = step.id;
+  fillToolStep(card, step);
+  return card;
+}
+
+function fillToolStep(card, step) {
+  card.className = `step step-tool step-${step.status}`;
+  const summary = el('summary');
+  summary.append(el('span', 'step-label', `[${step.label}]`));
+  if (step.brief) summary.append(' ', el('span', 'step-brief', step.brief));
+  summary.append(' ', el('span', 'step-summary', step.status === 'running' ? '…' : `→ ${step.summary}`));
+  summary.title = step.name;
+
+  const body = el('div', 'step-body');
+  body.append(el('div', 'step-caption', `${step.name} — аргументы`), el('pre', 'step-pre', prettyArgs(step.args)));
+  if (step.status !== 'running') {
+    const caption = step.truncated ? 'результат (начало)' : 'результат';
+    body.append(el('div', 'step-caption', caption), el('pre', 'step-pre', step.result || '—'));
+  }
+  card.replaceChildren(summary, body);
+}
+
+function prettyArgs(args) {
+  try {
+    return JSON.stringify(JSON.parse(args || '{}'), null, 2);
+  } catch {
+    return args;
+  }
+}
+
+function upsertStep(node, step) {
+  const list = node.querySelector('.message-steps');
+  const old = list.querySelector(`[data-step="${CSS.escape(step.id)}"]`);
+  if (old && step.kind === 'tool') {
+    fillToolStep(old, step); // open (раскрыта ли карточка) сохраняется
+  } else if (old) {
+    old.replaceWith(renderStep(step));
+  } else {
+    list.append(renderStep(step));
+  }
+  list.hidden = false;
+}
+
+// ---------- Статистика ответа ----------
+// «12.3 с · 1530 → 220 токенов · 18 ток/с · контекст 37%»
+
+function statsText(s) {
+  const parts = [`${s.seconds.toFixed(1)} с`];
+  if (s.prompt_tokens !== null && s.completion_tokens !== null) {
+    parts.push(`${s.prompt_tokens} → ${s.completion_tokens} токенов`);
+  }
+  if (s.tps !== null) parts.push(`${s.tps} ток/с`);
+  if (s.context_limit > 0) parts.push(`контекст ${s.context_pct}%`);
+  if (s.compacted > 0) parts.push(`сжато −${s.compacted} симв.`);
+  return parts.join(' · ');
+}
+
+function statsTitle(s) {
+  const lines = [`finish: ${s.finish ?? '—'}`];
+  if (s.context_limit > 0) lines.push(`контекст ~${s.context_used} из ${s.context_limit} токенов`);
+  return lines.join('\n');
+}
+
+function setStats(node, stats) {
+  node.querySelector('.message-meta')?.remove();
+  const meta = el('div', 'message-meta', statsText(stats));
+  meta.title = statsTitle(stats);
+  node.append(meta);
 }
 
 function findMessage(id) {
@@ -233,10 +323,23 @@ chatApi.onDelta(({ chatId, messageId, content, reasoning }) => {
   else updateScrollDown();
 });
 
-chatApi.onDone(({ chatId, messageId, status, error }) => {
+chatApi.onStep(({ chatId, messageId, step }) => {
   if (chatId !== CHAT_ID) return;
   const node = findMessage(messageId);
-  if (node) setStatus(node, status, error);
+  if (!node) return;
+  const stick = isAtBottom();
+  upsertStep(node, step);
+  if (stick) scrollToBottom();
+  else updateScrollDown();
+});
+
+chatApi.onDone(({ chatId, messageId, status, error, stats }) => {
+  if (chatId !== CHAT_ID) return;
+  const node = findMessage(messageId);
+  if (node) {
+    setStatus(node, status, error);
+    if (stats) setStats(node, stats);
+  }
   // дорисовать хвост ответа и подсветить все блоки кода
   if (rawText.has(messageId)) {
     dirty.add(messageId);

@@ -37,6 +37,11 @@ const MIGRATIONS = [
     value  TEXT NOT NULL      -- JSON
   );
   `,
+  // v2: шаги агента (вызовы инструментов, песочница, контекст) и статистика ответа — JSON
+  `
+  ALTER TABLE messages ADD COLUMN steps TEXT NOT NULL DEFAULT '[]';
+  ALTER TABLE messages ADD COLUMN stats TEXT;
+  `,
 ];
 
 const DEFAULT_SETTINGS = {
@@ -48,7 +53,8 @@ const DEFAULT_SETTINGS = {
 
 /**
  * @typedef {{id: number, chat_id: number, role: string, content: string, reasoning: string, status: string,
- *   error: ?string, model: ?string, created_at: number}} MessageRow
+ *   error: ?string, model: ?string, created_at: number, steps: object[], stats: ?object}} MessageRow
+ *   steps и stats в БД — JSON, наружу отдаются разобранными
  */
 export class Store {
   /** @param {string} file */
@@ -101,7 +107,7 @@ export class Store {
          VALUES (?, ?, ?, ?, ?, ?)`
       ),
       updateMessage: db.prepare(
-        'UPDATE messages SET content = ?, reasoning = ?, status = ?, error = ? WHERE id = ?'
+        'UPDATE messages SET content = ?, reasoning = ?, status = ?, error = ?, steps = ?, stats = ? WHERE id = ?'
       ),
       getSetting:    db.prepare('SELECT value FROM settings WHERE key = ?'),
       setSetting:    db.prepare(
@@ -131,7 +137,7 @@ export class Store {
    * @returns {MessageRow[]}
    */
   listMessages(chatId) {
-    return /** @type {MessageRow[]} */ (/** @type {unknown} */ (this.q.listMessages.all(chatId)));
+    return this.q.listMessages.all(chatId).map(decode);
   }
 
   /**
@@ -139,7 +145,7 @@ export class Store {
    * @returns {MessageRow}
    */
   getMessage(id) {
-    return /** @type {MessageRow} */ (/** @type {unknown} */ (this.q.getMessage.get(id)));
+    return decode(/** @type {Record<string, any>} */ (this.q.getMessage.get(id)));
   }
 
   /**
@@ -157,10 +163,11 @@ export class Store {
 
   /**
    * @param {number} id
-   * @param {{content: string, reasoning: string, status: string, error?: ?string}} fields
+   * @param {{content: string, reasoning: string, status: string, error?: ?string, steps?: object[], stats?: ?object}} fields
    */
-  updateMessage(id, { content, reasoning, status, error = null }) {
-    this.q.updateMessage.run(content, reasoning, status, error, id);
+  updateMessage(id, { content, reasoning, status, error = null, steps = [], stats = null }) {
+    this.q.updateMessage.run(content, reasoning, status, error, JSON.stringify(steps),
+      stats === null ? null : JSON.stringify(stats), id);
   }
 
   // ---------- Настройки ----------
@@ -181,5 +188,27 @@ export class Store {
 
   close() {
     this.db.close();
+  }
+}
+
+/**
+ * Строка БД → сообщение: steps/stats из JSON (битый JSON — пусто, окно не падает)
+ * @param {Record<string, any>} row
+ * @returns {MessageRow}
+ */
+function decode(row) {
+  return /** @type {MessageRow} */ ({ ...row, steps: parse(row.steps, []), stats: parse(row.stats, null) });
+}
+
+/**
+ * @param {unknown} text
+ * @param {any} fallback
+ */
+function parse(text, fallback) {
+  if (typeof text !== 'string') return fallback;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return fallback;
   }
 }

@@ -72,6 +72,9 @@ export class ToolsCommand {
             const on = ToolRegistry.isEnabled(t);
             this._w('\n' + this._color(t.name + (on ? '' : ' (отключён)'), on ? '32' : '90') + '\n'); // зелёный / серый
             this._w(`  ${t.description}\n`);
+            if (t.label !== undefined || t.brief !== undefined) {
+                this._w(`  в окне:   [${t.label ?? t.name}] ${t.brief ?? ''}\n`);
+            }
             this._w(t.handler !== undefined
                 ? `  обработчик: ${t.handler} (встроенный)\n`
                 : `  команда:  ${joinCommand(t.command ?? [])}\n`);
@@ -116,6 +119,13 @@ export class ToolsCommand {
             const tool = { name: '', description: '' };
             tool.name = await q.ask('Имя (латиница, цифры, _)', current?.name ?? null);
             tool.description = await q.ask('Описание для модели', current?.description ?? null);
+            // подписи для окна (label, brief) — правятся в storage/tool.json; при редактировании сохраняются
+            if (current?.label !== undefined) {
+                tool.label = current.label;
+            }
+            if (current?.brief !== undefined) {
+                tool.brief = current.brief;
+            }
             tool.disabled = (await q.yes('Активен?', current === null || ToolRegistry.isEnabled(current))) ? 0 : 1;
 
             /** @type {string[]} */

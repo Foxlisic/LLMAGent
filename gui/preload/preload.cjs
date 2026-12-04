@@ -25,7 +25,9 @@ contextBridge.exposeInMainWorld('api', {
 
     // { chatId, messageId, content, reasoning } — очередной кусок ответа
     onDelta: (callback) => subscribe('chat:delta', callback),
-    // { chatId, messageId, status, error } — ответ завершён
+    // { chatId, messageId, step } — шаг агента (вызов инструмента и т.п.), новый или обновлённый по step.id
+    onStep: (callback) => subscribe('chat:step', callback),
+    // { chatId, messageId, status, error, stats } — ответ завершён
     onDone: (callback) => subscribe('chat:done', callback),
   },
 });

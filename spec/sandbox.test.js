@@ -265,11 +265,13 @@ test('образ песочницы: Node.js 22 + npm в той же песоч�
 
     const runner = new ToolRunner(new ToolRegistry(cfg.tools_file, cfg.allowed_commands), ROOT, 5);
     new SandboxTools(managerWith(t), ROOT).register(runner);
-    assert.match(runner.hints(), /PHP CLI, composer, sqlite и Node\.js \(npm\)/);
+    assert.match(runner.hints(), /PHP CLI, composer, sqlite, Node\.js \(npm\) и rg/);
+    assert.match(dockerfile, /ripgrep/);
+    assert.match(dockerfile, /rg --version/);
     assert.match(runner.hints(), /node_modules в песочницу не копируется: Node-проекту сначала нужен npm ci, а для него — сеть bridge/);
     assert.match(runner.hints(), /npm install\/ci/);
     const start = runner.apiTools().find((x) => x.function.name === 'sandbox_start');
     assert.match(start?.function.description ?? '', /Node\.js\/npm/);
     const exec = runner.apiTools().find((x) => x.function.name === 'sandbox_exec');
-    assert.match(exec?.function.description ?? '', /node\/npm/);
+    assert.match(exec?.function.description ?? '', /node\/npm, rg/);
 });

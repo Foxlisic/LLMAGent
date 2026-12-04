@@ -4,7 +4,12 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { ToolFailure } from '../lib/tools/failure.js';
 import { ToolRunner, toInt, truncate } from '../lib/tools/runner.js';
+import { commandExists } from '../lib/support/process.js';
 import { BASIC, project, registryWith } from './helpers/tools.js';
+
+/** @param {import('node:test').TestContext} t */
+/** search — это rg: без него (песочница со старым образом, голая система) такие проверки пропускаются */
+const NO_RG = commandExists('rg') ? false : 'нет rg (ripgrep) — проверки search пропущены';
 
 /** @param {import('node:test').TestContext} t */
 function setup(t, tools = BASIC, timeout = 5) {
@@ -28,11 +33,15 @@ test('команда: путь от корня, необязательный п�
     assert.equal(await call('head_file', { path: 'src/a.txt' }), 'один\nдва\nтри\n', 'lines по умолчанию 3');
     assert.equal(await call('head_file', { path: './src/../src/a.txt', lines: '2' }), 'один\nдва\n');
     assert.equal(await call('head_file', { path: 'src/a.txt', lines: 1 }), 'один\n');
+});
+
+test('search (rg): path по умолчанию «.», путь от корня', { skip: NO_RG }, async (t) => {
+    const { call } = setup(t);
     assert.equal(await call('search', { pattern: 'два' }), './src/a.txt:2:два\n', 'path по умолчанию «.» — как в PHP');
     assert.equal(await call('search', { pattern: 'два', path: 'src' }), 'src/a.txt:2:два\n');
 });
 
-test('rg без совпадений — «Ничего не найдено.»', async (t) => {
+test('rg без совпадений — «Ничего не найдено.»', { skip: NO_RG }, async (t) => {
     const { call } = setup(t);
     assert.equal(await call('search', { pattern: 'нет-такого-текста' }), 'Ничего не найдено.');
 });

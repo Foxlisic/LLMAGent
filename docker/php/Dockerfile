@@ -15,7 +15,7 @@ FROM php:${PHP_VERSION}-cli
 # не ставим: они тянут отдельный php из Debian с чужим extension_dir. Расширения ставим
 # docker-php-ext-install (gd, xml-группа) и pecl (ast — его нет ни в образе, ни в Debian).
 # pdo_sqlite и sqlite3 уже есть в официальном образе; добавляем консольный sqlite3,
-# git/unzip для composer и частые расширения.
+# git/unzip для composer, ripgrep (rg — им ищет инструмент search, нужен и тестам LocAI) и частые расширения.
 #   libicu-dev/libzip-dev      -> intl, zip
 #   libpng/libjpeg/libfreetype/libwebp/zlib1g-dev -> gd (нужен хотя бы один формат)
 #   libxml2-dev                -> xml/dom/simplexml/xmlreader/xmlwriter, если их нет в базе
@@ -30,7 +30,7 @@ FROM php:${PHP_VERSION}-cli
 # (тогда pandoc сам выберет движок; для PDF ему понадобится texlive-xetex/texlive-latex).
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
-      git unzip sqlite3 libstdc++6 \
+      git unzip sqlite3 libstdc++6 ripgrep \
       pandoc weasyprint fonts-urw-base35 fonts-liberation \
       libicu-dev libzip-dev \
       libpng-dev libjpeg-dev libfreetype-dev libwebp-dev zlib1g-dev libxml2-dev pkg-config \
@@ -48,7 +48,8 @@ RUN apt-get update \
  && php -m | grep -qi '^gd$' \
  && php -m | grep -qi '^ast$' \
  && php -m | grep -qi '^xml$' \
- && php -m | grep -qi '^dom$'
+ && php -m | grep -qi '^dom$' \
+ && rg --version >/dev/null
 
 # Проверка, что инструменты конвертации на месте и работают (падает на сборке, а не в диалоге).
 # --list-output-formats есть в pandoc 2.x и 3.x (--list-formats такого ключа нет);

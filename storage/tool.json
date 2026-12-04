@@ -139,7 +139,7 @@
         },
         {
             "name": "sandbox_exec",
-            "description": "Выполнить shell-команду (sh -c) в песочнице, в папке /tmp/workspace. Можно всё: php, composer, sqlite3, node/npm, создавать и править файлы (cat > file <<'EOF' ... EOF). Возвращает код выхода, stderr и stdout.",
+            "description": "Выполнить shell-команду (sh -c) в песочнице, в папке /tmp/workspace. Можно всё: php, composer, sqlite3, node/npm, rg, создавать и править файлы (cat > file <<'EOF' ... EOF). Возвращает код выхода, stderr и stdout.",
             "disabled": 0,
             "handler": "sandbox.exec",
             "params": {

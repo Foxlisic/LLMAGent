@@ -11,6 +11,11 @@
 
 ## 2026-12-04
 
+- **Песочница: rg и 1g (step27).** `npm run check` проекта в песочнице упал на двух тестах `search`: в образе не было
+  `rg`. Добавлен `ripgrep` (проверка на сборке), память профиля — 1g (для `npm run check`), подсказка модели
+  упоминает rg (PHP и Node одинаково). Тесты `search` пропускаются, если `rg` нет. Проверено: `npm run check`
+  (133 теста), без `rg` в PATH — 131 + 2 пропущено, `make offline`. Подробно: `doc/step27-sandbox-rg-memory.md`.
+
 - **Перенос на Node.js, шаг 6, часть 2 (step26).** В образе песочницы — Node.js 22 и npm (стадия `node:22-bookworm-slim`
   в `docker/php/Dockerfile`, проверка версии на сборке). Модель узнаёт об этом из подсказки и описаний
   `sandbox_start`/`sandbox_exec` (одинаково в PHP и Node), в том числе что `node_modules` не копируется и для

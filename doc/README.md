@@ -20,6 +20,7 @@
 | 24 | [step24-node-pandoc.md](step24-node-pandoc.md) | Итерация 5: `pandoc_convert`, `pandoc check`; `max_containers` 2 |
 | 25 | [step25-node-tests.md](step25-node-tests.md) | Итерация 6, часть 1: тесты агента на модели — `TestRunner`, команда `test` |
 | 26 | [step26-sandbox-node.md](step26-sandbox-node.md) | Итерация 6, часть 2: Node.js 22 + npm в образе песочницы |
+| 27 | [step27-sandbox-rg-memory.md](step27-sandbox-rg-memory.md) | Песочница: ripgrep в образе, память 1g; тесты search без rg пропускаются |
 
 ## Шаблон
 

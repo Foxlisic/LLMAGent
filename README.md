@@ -391,12 +391,12 @@ php bin/chat.php sandbox stop ID|all
 php bin/chat.php sandbox cleanup                     # удалить осиротевшие (их агент упал)
 ```
 
-Образ `docker/php/Dockerfile`: PHP CLI, composer, sqlite3 (+ pdo_sqlite), intl, zip, bcmath, gd (freetype, jpeg, webp), ast, xml (dom, simplexml, xmlreader, xmlwriter), git, unzip, **Node.js 22 + npm** (из официального образа `node:22-bookworm-slim`; для JS-проектов — `npm ci` и
+Образ `docker/php/Dockerfile`: PHP CLI, composer, sqlite3 (+ pdo_sqlite), intl, zip, bcmath, gd (freetype, jpeg, webp), ast, xml (dom, simplexml, xmlreader, xmlwriter), git, unzip, ripgrep (`rg`), **Node.js 22 + npm** (из официального образа `node:22-bookworm-slim`; для JS-проектов — `npm ci` и
 `npm run check` прямо в песочнице; `node_modules` в песочницу не копируется, поэтому `npm ci` нужна сеть `bridge`), pandoc + weasyprint + шрифты (для `pandoc_convert`; сборка падает, если пробная конвертация в html/pdf не прошла). Расширения ставятся из исходников PHP (`docker-php-ext-install`, `pecl install ast`): PHP в образе собран сам, поэтому apt-пакеты `php-gd`/`php-xml`/`php-ast` не используются — они тянули бы чужой PHP с другим `extension_dir`.
 
 Что задаёт `docker.json` (профиль `php`):
 - `php_versions` — разрешённые версии (первая — по умолчанию);
-- `memory` (512m, без swap), `cpus`, `pids`;
+- `memory` (1g, без swap; было 512m — мало для `npm run check`), `cpus`, `pids`;
 - `network` — сеть по умолчанию; `network_allowed` — какие сети можно выбрать. Возможны только два режима:
   `none` (без интернета) и `bridge` (с интернетом, но видны и сервисы хоста, слушающие `0.0.0.0`; `127.0.0.1`
   внутри контейнера — это сам контейнер). `host`, `privileged` и монтирование `docker.sock` недоступны всегда,

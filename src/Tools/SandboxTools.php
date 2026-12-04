@@ -15,7 +15,7 @@ use LocAI\Sandbox\SandboxManager;
  */
 final class SandboxTools
 {
-    private const HINT = 'Песочница (sandbox_*): Docker-контейнер с PHP CLI, composer, sqlite и Node.js (npm), где копия проекта лежит '
+    private const HINT = 'Песочница (sandbox_*): Docker-контейнер с PHP CLI, composer, sqlite, Node.js (npm) и rg, где копия проекта лежит '
         . 'в /tmp/workspace. Там можно создавать и править файлы и выполнять любые команды — проект на диске '
         . 'от этого не меняется. Чтобы просто выполнить кусок кода — sandbox_run. Для работы в несколько шагов: '
         . 'sandbox_start, файлы — sandbox_put_file, команды — sandbox_exec, в конце sandbox_stop. '

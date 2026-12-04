@@ -32,7 +32,7 @@ when you change the corresponding part. Values here may lag behind the code — 
 
 ## Sandbox
 
-- Limits (`docker.json`, profile `php`): `max_containers` 2 · 512m no swap / 1 cpu / 128 pids · `exec_timeout` 30,
+- Limits (`docker.json`, profile `php`): `max_containers` 2 · 1g no swap / 1 cpu / 128 pids · `exec_timeout` 30,
   `exec_timeout_max` 120 · `put_max_bytes` 1 MiB · `export_max_files` 300, `export_max_bytes` 10 MiB ·
   `network` `none`, `network_allowed` `none`, `bridge`.
 - `SandboxManager`: `LABEL` `locai.sandbox`, `PROJECT_MOUNT` `/project` (ro), id `^[a-f0-9]{6}$`, container

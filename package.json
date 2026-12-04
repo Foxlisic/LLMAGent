@@ -1,0 +1,30 @@
+{
+    "name": "locai-ask",
+    "version": "0.1.0",
+    "description": "LocAI: локальные ИИ-агенты на Node.js — общее ядро для CLI и GUI (Electron)",
+    "private": true,
+    "type": "module",
+    "engines": {
+        "node": ">=22"
+    },
+    "bin": {
+        "locai": "cli/locai.js"
+    },
+    "exports": {
+        "./llm": "./lib/llm/index.js",
+        "./config": "./config.js"
+    },
+    "scripts": {
+        "test": "node --test \"spec/**/*.test.js\"",
+        "typecheck": "tsc -p jsconfig.json",
+        "check": "npm run typecheck && npm test",
+        "chat": "node cli/locai.js"
+    },
+    "dependencies": {
+        "socks-proxy-agent": "^10.1.0"
+    },
+    "devDependencies": {
+        "@types/node": "^22.20.7",
+        "typescript": "^5.9.3"
+    }
+}

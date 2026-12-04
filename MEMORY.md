@@ -14,6 +14,8 @@
 vLLM / llama.cpp / OpenAI / OpenRouter), base agent with a tool loop, read-only project tools, Docker sandbox.
 Deps: **PHP 8.1+** + **`curl`**, no composer (own autoloader); `pcntl`/`posix` recommended. Docker + Compose v2
 only for sandboxes/pandoc. Single entry point `bin/chat.php` (also CLI subcommands); `Makefile` wraps it.
+**Porting to Node.js 22 in progress** (`lib/`, `cli/locai.js`, `spec/`; plan — `ISSUE.md` § Перенос на Node.js,
+rules — `INTERNALS.md` § Node port). No new features in PHP meanwhile.
 
 ## 2. File map → where to change X
 

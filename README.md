@@ -35,6 +35,34 @@
 | `storage/tool.json` | сохранённые инструменты: `search` (rg) и `read_file` (cat) |
 | `bin/chat.php` | проверка из консоли |
 
+## Node.js (перенос с PHP)
+
+Агент переезжает на Node.js: одно ядро (`lib/`) для консоли (`cli/locai.js`) и GUI на Electron
+(LocAI/StrataChat). Перенос идёт по шагам, PHP-версия остаётся рабочей, пока Node не догонит её по тестам;
+новые функции на это время в PHP не добавляются. План и состояние — `ISSUE.md` § Перенос на Node.js,
+правила переноса — `INTERNALS.md` § Node port.
+
+Требования: **Node.js 22+** (Electron 45 несёт Node 22). Модули ES (`"type": "module"`), обычный JS с
+проверкой типов по JSDoc (`// @ts-check`, `npm run typecheck`) — без шага сборки. Внешняя зависимость
+рантайма одна: `socks-proxy-agent` (SOCKS5-прокси для запросов к модели).
+
+```bash
+npm ci                          # или make node-install
+npm run check                   # проверка типов + тесты spec/ (без модели и Docker); make node-check
+node cli/locai.js llm           # модели из storage/llm.json (те же файлы, что у PHP)
+node cli/locai.js "вопрос"      # один вопрос; без аргументов — диалог; make node-chat
+```
+
+Сейчас перенесено (шаг 1): `lib/llm/` — клиент OpenAI-совместимого API (поток SSE, склейка tool_calls,
+`reasoning_content`, серверы без потока, SOCKS5 с логином, отмена через `AbortSignal` — будущая кнопка
+«Стоп»), реестр моделей, ответ; `config.js` (те же ключи, что `config.php`); CLI: `llm [use NAME]`,
+`--models`, вопрос, диалог без инструментов (`/help`, `/reset`, `/exit`; Ctrl+C во время ответа прерывает
+ответ). Остальное (`tools`, `sandbox`, `test`, `pandoc`, инструменты и память в диалоге) — пока
+`php bin/chat.php`.
+
+Отличия от PHP: пароль прокси нигде не показывается (`user:***`), `stream()`/`chat()` принимают
+`{signal}` для отмены.
+
 ## Проверка
 
 ```bash
@@ -68,6 +96,7 @@ php bin/chat.php pandoc check           # что установлено на х�
 | `make sandbox-stop ID=x` / `sandbox-cleanup` | остановить песочницу / убрать сирот и отчёты |
 | `make test [NAMES="a b"]` / `test-list` / `test-chat` | тесты агента на модели |
 | `make lint` / `offline` / `check` / `all` | `php -l` / офлайн-тесты / офлайн + `tools list` / всё, что не требует модель и Docker |
+| `make node-install` / `node-check` / `node-chat` | Node: `npm ci` / типы + тесты `spec/` / диалог без инструментов |
 | `make clean` | удалить `storage/sandboxes`, `storage/test-results` |
 | `make pack [OUT=папка]` | архив проекта `../<папка>-<ГГГГММДД-ЧЧММ>-<коммит>.tgz` для Claude: без `.git`, `.idea`, `vendor`, `.env`, runtime; внутри `REVISION` — коммит и его дата, ветка, время упаковки, незакоммиченные файлы |
 ## Команды диалога

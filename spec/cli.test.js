@@ -1,0 +1,130 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { formatStats, parseArgs } from '../cli/output.js';
+import { Response } from '../lib/llm/index.js';
+import { delta, startMockLlm } from './helpers/mock-llm.js';
+
+const CLI = fileURLToPath(new URL('../cli/locai.js', import.meta.url));
+
+/** @type {Awaited<ReturnType<typeof startMockLlm>>} */
+let llm;
+before(async () => {
+    llm = await startMockLlm({ models: ['srv-a', 'srv-b'] });
+});
+after(() => llm.close());
+
+/**
+ * @param {string[]} args
+ * @param {Record<string, string>} [env]
+ * @param {string} [input]
+ */
+function run(args, env = {}, input = '') {
+    return new Promise((resolve) => {
+        const p = spawn(process.execPath, [CLI, ...args], {
+            env: { ...process.env, LOCAI_BASE_URL: llm.url, LOCAI_MODEL: 'mock', LOCAI_PROXY: '', ...env },
+        });
+        let out = '';
+        let err = '';
+        p.stdout.on('data', (d) => (out += d));
+        p.stderr.on('data', (d) => (err += d));
+        p.on('close', (code) => resolve({ code, out, err }));
+        p.stdin.end(input);
+    });
+}
+
+test('один вопрос: ответ потоком, размышления с пометкой, строка статистики', async () => {
+    llm.push({ sse: [delta({ reasoning_content: 'хм' }), delta({ content: 'Привет!' }, 'stop'),
+        { choices: [], usage: { prompt_tokens: 12, completion_tokens: 4 } }] });
+    const r = await run(['как', 'дела?']);
+    assert.equal(r.code, 0, r.err);
+    assert.match(r.out, /^\[думает\] хм\nПривет!\n\[\d+\.\d с · finish: stop · токены: 12 → 4 · [\d.]+ ток\/с\]\n$/);
+    const body = llm.requests.at(-1).body;
+    assert.deepEqual(body.messages, [
+        { role: 'system', content: 'Ты полезный ассистент. Отвечай на русском, по делу.' },
+        { role: 'user', content: 'как дела?' },
+    ]);
+    assert.equal(body.model, 'mock');
+});
+
+test('--no-think скрывает размышления', async () => {
+    llm.push({ sse: [delta({ reasoning_content: 'секрет' }), delta({ content: 'ok' }, 'stop')] });
+    const r = await run(['--no-think', 'q']);
+    assert.ok(!r.out.includes('секрет') && r.out.startsWith('ok\n'));
+});
+
+test('диалог: история между вопросами, /reset, /exit', async () => {
+    llm.push({ sse: [delta({ content: 'A1' }, 'stop')] }, { sse: [delta({ content: 'A2' }, 'stop')] }, { sse: [delta({ content: 'A3' }, 'stop')] });
+    const before = llm.requests.length;
+    const r = await run([], {}, 'первый\nвторой\n/reset\nтретий\n/exit\n');
+    assert.equal(r.code, 0, r.err);
+    assert.match(r.out, /Модель: \S+ \(mock\)/);
+    const bodies = llm.requests.slice(before).map((q) => q.body.messages.map((m) => m.content));
+    assert.equal(bodies.length, 3);
+    assert.deepEqual(bodies[1].slice(1), ['первый', 'A1', 'второй']);
+    assert.deepEqual(bodies[2].slice(1), ['третий'], '/reset очистил историю');
+    assert.match(r.out, /История очищена/);
+});
+
+test('ошибка модели в диалоге не завершает его, вопрос не остаётся в истории', async () => {
+    llm.push({ status: 500, body: 'down' }, { sse: [delta({ content: 'ok' }, 'stop')] });
+    const before = llm.requests.length;
+    const r = await run([], {}, 'упадёт\nснова\n');
+    assert.match(r.out, /Ошибка: HTTP 500: down/);
+    const second = llm.requests.slice(before)[1].body.messages.map((m) => m.content);
+    assert.deepEqual(second.slice(1), ['снова']);
+});
+
+test('Ctrl+C во время ответа прерывает ответ, а не программу', async () => {
+    llm.push({ sse: [delta({ content: 'часть' }), delta({ content: ' хвост' }, 'stop')], delay: 400 });
+    const p = spawn(process.execPath, [CLI, 'долгий вопрос'], {
+        env: { ...process.env, LOCAI_BASE_URL: llm.url, LOCAI_MODEL: 'mock', LOCAI_PROXY: '' },
+    });
+    let out = '';
+    let sent = false;
+    p.stdout.on('data', (d) => {
+        out += d;
+        if (!sent && out.includes('часть')) {
+            sent = true;
+            p.kill('SIGINT');
+        }
+    });
+    const code = await new Promise((r) => p.on('close', r));
+    assert.equal(code, 0);
+    assert.match(out, /^часть\n\[[\d.]+ с · finish: stopped\]\n$/);
+});
+
+test('--models — список моделей сервера', async () => {
+    const r = await run(['--models']);
+    assert.equal(r.out, 'srv-a\nsrv-b\n');
+});
+
+test('llm: список из storage/llm.json, пароль прокси скрыт', async () => {
+    const r = await run(['llm']);
+    assert.equal(r.code, 0);
+    assert.match(r.out, /^\* /m, 'выбранная помечена');
+    assert.match(r.out, /Разово другая модель: --model=NAME/);
+    assert.ok(!/:[^*\s@]+@/.test(r.out.split('\n').filter((l) => l.includes('прокси')).join('\n')));
+});
+
+test('подкоманды, которых ещё нет в Node, — честное сообщение', async () => {
+    const r = await run(['sandbox', 'list']);
+    assert.equal(r.code, 2);
+    assert.match(r.err, /только в PHP-версии: php bin\/chat\.php sandbox list/);
+});
+
+test('сервер недоступен — ошибка и код 1', async () => {
+    const r = await run(['q'], { LOCAI_BASE_URL: 'http://127.0.0.1:1' });
+    assert.equal(r.code, 1);
+    assert.match(r.err, /^Ошибка: Сервер модели недоступен/);
+});
+
+test('parseArgs и formatStats', () => {
+    assert.deepEqual(parseArgs(['--model=x', 'a', '--no-think', 'b']), { flags: { model: 'x', 'no-think': true }, args: ['a', 'b'] });
+    const r = new Response({ finishReason: 'stop', seconds: 2, usage: { prompt_tokens: 1, completion_tokens: 10 } });
+    assert.equal(formatStats(r, 100, 1000, 50), '[2.0 с · finish: stop · токены: 1 → 10 · 5.0 ток/с · контекст ~100 / 1000 · сжато −50 симв.]');
+    assert.equal(formatStats(new Response({ seconds: 0.04 })), '[0.0 с · finish: —]');
+});

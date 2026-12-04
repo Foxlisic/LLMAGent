@@ -137,7 +137,18 @@ lint: ## проверка синтаксиса PHP (php -l по src, bin, test, 
 	done; \
 	if [ $$fail -eq 0 ]; then echo "lint: OK"; else exit 1; fi
 
-check: lint offline ## lint + офлайн-тесты
+check: lint offline ## lint + офлайн-тесты (PHP)
+
+# --- Node.js (перенос с PHP идёт по шагам; ядро в lib/, консоль — cli/locai.js) ---
+.PHONY: node-install node-check node-chat
+node-install: ## Node: зависимости (npm ci, нужен Node 22+)
+	npm ci
+
+node-check: ## Node: проверка типов (tsc по JSDoc) + тесты spec/ (без модели и Docker)
+	npm run check
+
+node-chat: ## Node: диалог без инструментов: make node-chat [Q="вопрос"] [MODEL=имя]
+	node cli/locai.js $(if $(MODEL),--model=$(MODEL)) $(if $(Q),"$(Q)")
 
 all: lint offline test ## lint + офлайн-тесты + тесты агента на модели
 

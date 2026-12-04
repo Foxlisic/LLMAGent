@@ -79,3 +79,21 @@ php bin/chat.php test chat_basic            # live model; sandbox_fib: model + D
 
 `bin/chat.php test` runs the agent tests from `storage/tests.json` (`requires: ["sandbox"]` → SKIP without
 Docker); format in README §Тесты агента; report `storage/test-results/<Ymd-His-ms>.json`, exit 1 on failure.
+
+## Node port
+
+Rules for porting PHP → Node (plan: `ISSUE.md` § Перенос на Node.js):
+- Layout: `lib/<area>/*.js` (core, no Electron, no console output — events/callbacks only), `cli/` (console
+  only), `spec/*.test.js` (`node:test`, helpers in `spec/helpers/`: `mock-llm.js` scripted OpenAI-compatible
+  server, `socks5.js` minimal SOCKS5 server, `tmp.js`). `config.js` keeps the **same keys** as `config.php`
+  (checked by `spec/model-registry.test.js`); data files in `storage/` are shared by both versions.
+- Every class 1:1 with its PHP original first; behaviour changes only as separate steps. Port the PHP checks
+  of `test/*.php` into `spec/` with the same cases.
+- Texts the model sees (system prompt, tool descriptions, hints, error texts) are copied **byte for byte** —
+  otherwise the Strata prefix cache and model behaviour change.
+- Strings: PHP `mb_strlen` counts code points, JS `.length` counts UTF-16 units (emoji = 2) — use
+  `[...s].length` where PHP used `mb_*` limits; byte limits via `Buffer.byteLength`. Regex: PCRE `/u` ≈ JS `u`
+  flag; check `\s`, `\w` and lookbehinds.
+- All I/O is async; the agent loop stays sequential. Cancellation via `AbortSignal` (`{signal}` argument).
+- `lib/llm/client.js`: `node:http(s)` + `socks-proxy-agent` (not `fetch`: no SOCKS in undici); connect
+  timeout on the socket, total timeout on the request; stream parsing in `consumeChunk()`/`parseSseLine()`.

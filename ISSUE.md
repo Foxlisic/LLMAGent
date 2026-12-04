@@ -9,6 +9,21 @@
 - сделано — убери запись из «Open» (`replace` раздела), а в `JOURNAL.md` допиши, что и как проверено;
 - решили не делать — перенеси в «Rejected» с причиной в одну строку.
 
+## Перенос на Node.js
+
+Решение 2026-12-04: агент переезжает на Node.js (ES-модули, JSDoc + `tsc` без сборки), одно ядро `lib/`
+для CLI и GUI (Electron, LocAI/StrataChat). На время переноса новые функции в PHP не добавляются.
+Каждый шаг: модуль + его тесты в `spec/` (те же проверки, что в `test/*.php`) + `npm run check`.
+
+- [x] 1. Каркас: `package.json`, `config.js`, `lib/llm/` (клиент, поток, прокси, реестр моделей), CLI-диалог без инструментов.
+- [ ] 2. `lib/tools/`: реестр (`tool.json`, validate), `ToolRunner` (spawn без shell, пути, лимиты), команда `tools`.
+- [ ] 3. `lib/agent/`: `BaseAgent` (цикл, контекст, лимиты), сжатие, сворачивание, архив, память; `doc_*`, `memory_update`, `note`.
+- [ ] 4. `lib/sandbox/`: `SandboxManager`, `ProjectExporter`, инструменты `sandbox_*`, команда `sandbox`.
+- [ ] 5. pandoc: `pandoc_convert`, `pandoc check`.
+- [ ] 6. Тесты агента (`tests.json`, команда `test`); профиль `node` в песочнице (Node в образе) — чтобы модель
+      гоняла `npm run check` в песочнице.
+- [ ] 7. Сверка с PHP (тесты агента на модели в обеих версиях), README/MEMORY/INTERNALS под Node, удаление PHP.
+
 ## Open
 
 - **B2. Офлайн-тесты кода (частично).** Есть: `project_memory`, `sandbox_network`, `context_compaction`,

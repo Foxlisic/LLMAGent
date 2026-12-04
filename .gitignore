@@ -2,3 +2,4 @@
 storage/sandboxes/
 storage/test-results/
 REVISION
+node_modules/

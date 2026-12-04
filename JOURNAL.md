@@ -10,6 +10,17 @@
 
 ## 2026-12-04
 
+- **Перенос на Node.js, шаг 1 (step19).** Решение: агент переезжает на Node 22 (ES-модули, JSDoc + `tsc`
+  без сборки), одно ядро `lib/` для CLI и GUI (Electron). `package.json` (зависимость `socks-proxy-agent`;
+  dev: `typescript`, `@types/node`), `jsconfig.json`, `config.js` (ключи = `config.php`). `lib/llm/`: `Client`
+  (`node:http(s)`, поток SSE с разрывом символов между кусками, склейка tool_calls по index, сервер без потока,
+  SOCKS5 через `socks-proxy-agent`, отмена `AbortSignal`, таймауты соединения и запроса, пароль прокси
+  скрыт в сообщениях — закрывает B10 для Node), `Response`, `ModelRegistry`, `LlmError`, `proxy.js`.
+  `cli/locai.js`: `llm [use]`, `--models`, вопрос, диалог без инструментов, Ctrl+C прерывает ответ.
+  `spec/`: 43 теста (имитация сервера модели, свой SOCKS5-сервер с логином). Makefile: `node-install`,
+  `node-check`, `node-chat`. План переноса — `ISSUE.md`, правила — `INTERNALS.md` § Node port.
+  Проверено: `npm run check` (tsc + 43 теста), `make offline` (PHP не тронут).
+
 - **ISSUE.md в каждом сеансе (step18).** Шапка блока памяти (`ProjectMemory::HEADER`) и `MEMORY.md` велят перед
   работой над кодом открыть «Open» в `ISSUE.md` (doc_outline → doc_section), а сделанный пункт убрать оттуда и
   записать в JOURNAL.md — для любых задач, не только самоулучшения. Проверено: `make offline`.

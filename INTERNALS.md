@@ -135,3 +135,6 @@ Rules for porting PHP → Node (plan: `ISSUE.md` § Перенос на Node.js)
   `FAKE_PANDOC_FAIL=1|124|empty`. Fake docker runs `docker run` on the host with mount targets remapped and
   image programs taken from `FAKE_DOCKER_IMAGE_PATH`. The outer `docker run` timeout (+30 s) → `docker rm -f` path
   is not covered by tests (too slow).
+- `lib/testing/test-runner.js` (`TestRunner`) is 1:1 with PHP; CLI stops the current test's sandboxes on exit and
+  Ctrl+C via `TestRunner.shutdown()` (`onExit`). Tests that run PHP against a server in the same Node process
+  (mock LLM) must use `phpAsync()` (`spec/helpers/php.js`): the sync `php()` blocks the event loop and hangs.

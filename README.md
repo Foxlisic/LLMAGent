@@ -84,9 +84,13 @@ node cli/locai.js --root=DIR --no-memory "вопрос"   # флаги как у
   PHP на подставном docker: ответы инструментов и вызовы docker совпадают (`spec/sandbox-parity.test.js`);
 - шаг 5 — `pandoc_convert` (`lib/tools/pandoc-tools.js`: одноразовый контейнер или pandoc хоста, те же правила)
   и `node cli/locai.js pandoc check`. Сверка с PHP на подставных pandoc и docker: ответы, аргументы pandoc и
-  `docker run`, `check()` и файлы проекта совпадают (`spec/pandoc-parity.test.js`).
+  `docker run`, `check()` и файлы проекта совпадают (`spec/pandoc-parity.test.js`);
+- шаг 6 — тесты агента на модели: `node cli/locai.js test [NAME ...] [--list]` (`lib/testing/`), те же
+  `storage/tests.json` и отчёты в `storage/test-results/`. Сверка с PHP на имитации модели: результаты,
+  проверки, ход прогона и запросы к модели совпадают (`spec/test-runner.test.js`).
 
-Пока только `php bin/chat.php`: `test` (тесты агента на модели).
+Node-версия умеет всё, что PHP. Осталось: Node в образе песочницы, затем сверка на настоящей модели и
+удаление PHP (`ISSUE.md` § Перенос на Node.js).
 
 Отличия от PHP: пароль прокси нигде не показывается (`user:***`), `stream()`/`chat()` принимают
 `{signal}` для отмены.
@@ -124,7 +128,7 @@ php bin/chat.php pandoc check           # что установлено на х�
 | `make sandbox-stop ID=x` / `sandbox-cleanup` | остановить песочницу / убрать сирот и отчёты |
 | `make test [NAMES="a b"]` / `test-list` / `test-chat` | тесты агента на модели |
 | `make lint` / `offline` / `check` / `all` | `php -l` / офлайн-тесты / офлайн + `tools list` / всё, что не требует модель и Docker |
-| `make node-install` / `node-check` / `node-chat` | Node: `npm ci` / типы + тесты `spec/` / диалог без инструментов |
+| `make node-install` / `node-check` / `node-chat` / `node-test` | Node: `npm ci` / типы + тесты `spec/` / агент / тесты агента на модели |
 | `make clean` | удалить `storage/sandboxes`, `storage/test-results` |
 | `make pack [OUT=папка]` | архив проекта `../<папка>-<ГГГГММДД-ЧЧММ>-<коммит>.tgz` для Claude: без `.git`, `.idea`, `vendor`, `.env`, runtime; внутри `REVISION` — коммит и его дата, ветка, время упаковки, незакоммиченные файлы |
 ## Команды диалога
@@ -446,6 +450,7 @@ php test/sandbox_network.php                     # ...и правила сете
 php bin/chat.php test --list                     # список тестов
 php bin/chat.php test                            # все
 php bin/chat.php test sandbox_fib search_class   # выбранные
+node cli/locai.js test sandbox_fib search_class  # то же в Node-версии (make node-test NAMES="...")
 ```
 
 Каждый тест — новый агент с чистой историей. Тесты с `"requires": ["sandbox"]` пропускаются, если Docker

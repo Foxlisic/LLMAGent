@@ -129,10 +129,13 @@ test('llm: список из storage/llm.json, пароль прокси скр�
     assert.ok(!/:[^*\s@]+@/.test(r.out.split('\n').filter((l) => l.includes('прокси')).join('\n')));
 });
 
-test('подкоманды, которых ещё нет в Node, — честное сообщение', async () => {
+test('test --list — тесты агента из storage/tests.json', async () => {
     const r = await run(['test', '--list']);
-    assert.equal(r.code, 2);
-    assert.match(r.err, /только в PHP-версии: php bin\/chat\.php test --list/);
+    assert.equal(r.code, 0, r.err);
+    assert.match(r.out, /^chat_basic {12}Простой ответ без инструментов\n/);
+    assert.match(r.out, /\nsandbox_fib {11}\S.*\[sandbox\]\n/);
+    const bad = await run(['test', 'no_such_test']);
+    assert.deepEqual([bad.code, bad.out], [1, 'Нет тестов: no_such_test\n']);
 });
 
 test('сервер недоступен — ошибка и код 1', async () => {

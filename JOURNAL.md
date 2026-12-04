@@ -11,6 +11,12 @@
 
 ## 2026-12-04
 
+- **Перенос на Node.js, шаг 6, часть 1 (step25).** Тесты агента на модели: `lib/testing/test-runner.js` 1:1 с PHP,
+  `node cli/locai.js test [NAME ...] [--list]`, `make node-test`. Сверка с PHP на имитации модели и подставном
+  docker: результаты, проверки, ход прогона и запросы к модели совпадают. В `ISSUE.md` записаны отложенные до
+  удаления PHP пожелания N1–N3 (лимит шагов, остаток контекста для модели, уровень рассуждений на модель).
+  Проверено: `npm run check` (tsc + 131 тест), `make offline`. Подробно: `doc/step25-node-tests.md`.
+
 - **Перенос на Node.js, шаг 5 (step24).** `pandoc_convert` (`lib/tools/pandoc-tools.js`) 1:1 с PHP — одноразовый
   контейнер или pandoc хоста — и `node cli/locai.js pandoc check`. Тесты на подставных pandoc и docker, сверка с
   PHP: ответы, аргументы pandoc и `docker run`, `check()`, файлы проекта совпадают. `max_containers` поднят до 2

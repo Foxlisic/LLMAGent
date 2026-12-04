@@ -355,8 +355,13 @@ function updateHeader() {
   updateModelName();
 }
 
-// Кнопка «Модель» под полем ввода: модель открытого чата (из его свойств); щелчок — свойства чата
+// Кнопка под полем ввода: «модель · рассуждения» открытого чата (из его свойств). Щелчок — меню, как в Claude:
+// выбрать модель и уровень рассуждений (сохраняются в свойства чата), «Все свойства чата…»
 let modelSeq = 0;
+
+function effectiveReasoning(s) {
+  return s.values.reasoning ?? modelReasoning(s.options, s.values.model);
+}
 
 async function updateModelName() {
   const seq = ++modelSeq;
@@ -364,14 +369,51 @@ async function updateModelName() {
   if (currentChatId === null) return;
   try {
     const s = await window.api.settings.get('chat', currentChatId);
-    if (seq === modelSeq) label.textContent = s.values.model;
+    const level = effectiveReasoning(s);
+    if (seq === modelSeq) label.textContent = level === null ? s.values.model : `${s.values.model} · ${level}`;
   } catch {
     if (seq === modelSeq) label.textContent = 'Модель';
   }
 }
 
-document.getElementById('btn-model').addEventListener('click', () => {
-  if (currentChatId !== null) openSettings('chat', currentChatId);
+async function openModelMenu(anchor) {
+  const chatId = currentChatId;
+  if (chatId === null) return;
+  let s;
+  try {
+    s = await window.api.settings.get('chat', chatId);
+  } catch (err) {
+    console.error(err);
+    return;
+  }
+  const save = async (patch) => {
+    try {
+      await window.api.settings.save('chat', chatId, { ...s.values, ...patch });
+    } catch (err) {
+      console.error(err);
+    }
+    updateModelName();
+  };
+  const fromModel = modelReasoning(s.options, s.values.model);
+  openMenu(anchor, [
+    { header: 'Модель' },
+    ...s.options.models.map((m) => ({
+      label: m.name, hint: m.description, checked: m.name === s.values.model, run: () => save({ model: m.name }),
+    })),
+    { header: 'Рассуждения' },
+    { label: `Как у модели: ${reasoningTitle(fromModel)}`, checked: s.values.reasoning === null, run: () => save({ reasoning: null }) },
+    ...s.options.reasoning.map((level) => ({
+      label: reasoningTitle(level), checked: s.values.reasoning === level, run: () => save({ reasoning: level }),
+    })),
+    { separator: true },
+    { label: 'Все свойства чата…', run: () => openSettings('chat', chatId) },
+  ]);
+}
+
+document.getElementById('btn-model').addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!menuEl.hidden) closeMenu();
+  else openModelMenu(e.currentTarget);
 });
 document.getElementById('crumb-project').addEventListener('click', () => {
   const chat = findChat(currentChatId);

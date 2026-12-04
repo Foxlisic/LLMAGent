@@ -269,7 +269,29 @@ body.maximized .icon-restore  { display: block; }
 
 .collapsible.collapsed > .collapsible-body { display: none; }
 .collapsible.collapsed > [data-toggle] .chevron,
-.collapsible.collapsed > .section-head [data-toggle] .chevron { transform: rotate(-90deg); }
+.collapsible.collapsed > .section-head [data-toggle] .chevron,
+.collapsible.collapsed > .nav-group-head [data-toggle] .chevron { transform: rotate(-90deg); }
+
+/* «Проекты» и «Чаты» — пункты меню панели, под ними деревья (sidebar.js) */
+.nav-group-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.nav-chevron { margin-left: auto; color: #999; }
+
+/* «+» поверх правого края пункта — видна при наведении */
+.nav-group-add {
+  position: absolute;
+  right: 28px;
+  display: none;
+}
+
+.nav-group-head:hover .nav-group-add,
+.nav-group-add:focus-visible { display: inline-flex; }
+
+.nav-tree { padding: 0 0 4px 12px; }
 
 .tree-item {
   position: relative;
@@ -464,6 +486,9 @@ body.maximized .icon-restore  { display: block; }
 .sidebar.collapsed .label,
 .sidebar.collapsed .badge,
 .sidebar.collapsed .sidebar-pinned,
+.sidebar.collapsed .nav-tree,
+.sidebar.collapsed .nav-group-add,
+.sidebar.collapsed .nav-chevron,
 .sidebar.collapsed .profile-meta,
 .sidebar.collapsed .profile-chevron { display: none; }
 
@@ -1026,3 +1051,35 @@ body.maximized .icon-restore  { display: block; }
 
 /* папка внутри проекта — список без лишнего отступа маркеров */
 .tree-children > li > .tree-group { margin: 0; }
+
+/* Меню: заголовки разделов, разделитель, пункты с отметкой (модель и рассуждения) */
+.menu-header {
+  padding: 6px 10px 2px;
+  color: var(--muted);
+  font-size: 11.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.menu-separator { height: 1px; margin: 4px 6px; background: var(--border); }
+
+.menu-check { position: relative; padding-left: 26px; }
+.menu-check[aria-checked="true"]::before {
+  content: '✓';
+  position: absolute;
+  left: 9px;
+  color: var(--titlebar-bg);
+}
+
+.menu-item .menu-label { display: block; }
+.menu-hint {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#menu { max-width: 340px; }
+.menu { max-height: calc(100vh - 16px); overflow-y: auto; }

@@ -70,7 +70,7 @@ export class ChatService {
         this._apply = opts.apply ?? applyModel;
         this._baseDir = opts.baseDir ?? ROOT;
         this.catalog = new SettingsCatalog({ load: this._load, root: opts.root ?? null });
-        /** @type {Map<string, Client>} клиент модели — один на модель */
+        /** @type {Map<string, Client>} клиент — один на модель и уровень рассуждений */
         this._clients = new Map();
         /** @type {Set<number>} свойства чата сменились во время ответа — сеанс пересоздать после него */
         this.stale = new Set();
@@ -463,10 +463,12 @@ export class ChatService {
                 // свойства чата (своё поверх настроек по умолчанию): модель, промпт, инструменты, песочница, каталог
                 const values = this.catalog.effective(this.store.requireChat(chatId).settings);
                 const config = this._apply(this._load(), values.model);
-                let client = this._clients.get(values.model);
+                if (values.reasoning !== null) config.reasoning_effort = values.reasoning; // иначе — как у модели
+                const key = `${values.model}|${values.reasoning ?? ''}`;
+                let client = this._clients.get(key);
                 if (client === undefined) {
                     client = new Client(config);
-                    this._clients.set(values.model, client);
+                    this._clients.set(key, client);
                 }
                 const session = await createSession(config, client, {
                     root: values.root,

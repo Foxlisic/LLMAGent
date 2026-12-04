@@ -3,6 +3,7 @@
 //   prompt          — главный системный промпт (ChatAgent);
 //   tools_off       — выключенные инструменты (по умолчанию включены все из storage/tool.json);
 //   model           — модель из storage/llm.json;
+//   reasoning       — уровень рассуждений (reasoning_effort); null — как у модели в llm.json;
 //   docker_profile  — профиль песочницы из storage/docker.json по умолчанию;
 //   root            — рабочий каталог (корень проекта для инструментов и памяти).
 // В БД хранятся только отличия от настроек по умолчанию (config.json, llm.json, docker.json): поменяли настройки
@@ -13,16 +14,19 @@ import path from 'node:path';
 import { loadConfig } from '../../config.js';
 import { DEFAULT_PROMPT } from '../../lib/agent/chat-agent.js';
 import { ModelRegistry } from '../../lib/llm/index.js';
+import { REASONING_LEVELS } from '../../lib/llm/reasoning.js';
 import { ToolRegistry } from '../../lib/tools/registry.js';
 
 /**
- * @typedef {{prompt: string, tools_off: string[], model: string, docker_profile: ?string, root: string}} Values
+ * @typedef {{prompt: string, tools_off: string[], model: string, reasoning: ?string, docker_profile: ?string,
+ *   root: string}} Values
  * @typedef {{name: string, description: string}} Option
+ * @typedef {Option & {reasoning: ?string}} ModelOption  reasoning — reasoning_effort модели в llm.json
  * @typedef {{name: string, label: string, description: string}} ToolOption
- * @typedef {{models: Option[], profiles: Option[], tools: ToolOption[]}} Options
+ * @typedef {{models: ModelOption[], reasoning: string[], profiles: Option[], tools: ToolOption[]}} Options
  */
 
-export const FIELDS = /** @type {const} */ (['prompt', 'tools_off', 'model', 'docker_profile', 'root']);
+export const FIELDS = /** @type {const} */ (['prompt', 'tools_off', 'model', 'reasoning', 'docker_profile', 'root']);
 
 export class SettingsCatalog {
     /**
@@ -41,7 +45,10 @@ export class SettingsCatalog {
     info() {
         const config = this._load();
         const registry = new ModelRegistry(config.llm_file, config.config_file);
-        const models = Object.entries(registry.all()).map(([name, m]) => ({ name, description: String(m.description ?? '') }));
+        const models = Object.entries(registry.all()).map(([name, m]) => ({
+            name, description: String(m.description ?? ''),
+            reasoning: typeof m.reasoning_effort === 'string' ? m.reasoning_effort : null,
+        }));
 
         const docker = readJson(config.docker_file);
         const profiles = docker?.profiles && typeof docker.profiles === 'object'
@@ -60,10 +67,11 @@ export class SettingsCatalog {
                 prompt: DEFAULT_PROMPT,
                 tools_off: [],
                 model: registry.selected(),
+                reasoning: null,
                 docker_profile: defaultProfile,
                 root: this._root ?? config.tools_root ?? process.cwd(),
             },
-            options: { models, profiles, tools },
+            options: { models, reasoning: [...REASONING_LEVELS], profiles, tools },
         };
     }
 
@@ -105,6 +113,14 @@ export class SettingsCatalog {
         const model = String(values.model ?? '');
         if (!options.models.some((m) => m.name === model)) throw new Error(`Нет модели «${model}» в llm.json`);
         if (model !== defaults.model) out.model = model;
+
+        const reasoning = values.reasoning === null || values.reasoning === undefined ? '' : String(values.reasoning);
+        if (reasoning !== '') {
+            if (!options.reasoning.includes(reasoning)) {
+                throw new Error(`Уровень рассуждений «${reasoning}» неизвестен. Можно: ${options.reasoning.join(', ')}`);
+            }
+            out.reasoning = reasoning;
+        }
 
         if (options.profiles.length > 0) {
             const profile = String(values.docker_profile ?? '');

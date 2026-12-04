@@ -112,20 +112,25 @@ registration before the agent starts.
   line, ≤ 60 chars) and unarchives it. `history()` overlays the in-memory `live` state of a streaming answer (DB is
   flushed only every 500 ms). `deleteChat()` aborts, awaits the chat's job, shuts its session down, then deletes.
   `Store.getMessage()` returns `null` for a missing id.
-- Properties (`gui/main/settings.js`, `SettingsCatalog`): fields `prompt`, `tools_off`, `model`, `docker_profile`,
-  `root`; the `settings` column (JSON) stores **only overrides** of the defaults (`DEFAULT_PROMPT`, all tools on,
+- Properties (`gui/main/settings.js`, `SettingsCatalog`): fields `prompt`, `tools_off`, `model`, `reasoning`
+  (`reasoning_effort` level or `null` = as the model in llm.json; options carry each model's own level),
+  `docker_profile`, `root`; the `settings` column (JSON) stores **only overrides** of the defaults (`DEFAULT_PROMPT`, all tools on,
   `ModelRegistry.selected()`, docker.json `default_profile`, `LOCAI_TOOLS_ROOT` / `tools_root` / cwd);
   `effective()` = defaults + overrides; `clean()` validates (known model/profile/tools, absolute existing dir) and
   drops values equal to defaults. Inheritance is a copy at creation (`createFolder` ← project, `createChat` ←
   folder or project). `ChatService.session()` builds the session from the chat's effective values: `apply(load(),
-  model)` (client cached per model), `createSession({root, prompt, toolsOff, sandboxProfile})` → `ChatAgent(prompt)`,
+  model)` + `reasoning_effort` override (client cached per model + reasoning), `createSession({root, prompt,
+  toolsOff, sandboxProfile})` → `ChatAgent(prompt)`,
   `ToolRunner.disable()` (hidden from `apiTools()`/hints, call → «отключён»), `SandboxTools.useProfile()` (default
   for `sandbox_start`, also its description). Saving chat properties drops the session (`stale` → after the running
   answer); history is restored from the DB. IPC `settings:get|save|pick-dir` (pick-dir — `dialog.showOpenDialog`).
-- `gui/renderer/sidebar.js` — tree (projects → folders → chats, loose chats, archive), «…» menu (one `#menu`,
-  delete confirm inside the menu, no native dialogs), inline rename (tree re-render is suspended while renaming —
+- `gui/renderer/sidebar.js` — tree (projects under the nav item «Проекты», loose chats under «Чаты» — `.nav-group`
+  with `+` on hover; archive section below), «…» menu (one `#menu`; items may be `{header}`, `{separator}`,
+  `{checked}` radio, `{hint}`; delete confirm inside the menu, no native dialogs), inline rename (tree re-render is suspended while renaming —
   `chats:changed` would wipe the input), HTML5 drag and drop (`application/x-chat-id`, `[data-drop]` = `root` |
-  `p:<id>` | `f:<id>`). `gui/renderer/settings.js` — properties page (`#settings-view` replaces `.chat`). Classic
+  `p:<id>` | `f:<id>`). `gui/renderer/settings.js` — properties page (`#settings-view` replaces `.chat`);
+  the model button under the composer opens a model + reasoning menu (`openModelMenu` in `renderer.js`) that
+  saves into the chat's properties. Classic
   scripts share globals with `renderer.js` (`openChat`, `currentChatId`, `onTreeChanged`, `openSettings`,
   `showChatView`); the open chat id is kept in `localStorage`. Events of other chats are ignored.
 - `gui/renderer/` — StrataChat layout (change its look only on request). UI rules from the user: **no UI

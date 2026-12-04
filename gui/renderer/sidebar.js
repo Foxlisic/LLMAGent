@@ -87,7 +87,7 @@ function renderTree() {
     const rootChats = chatsIn((c) => c.project_id === p.id && c.folder_id === null && !c.archived);
     return renderGroup('project', p, rootChats, busy, false, folders);
   }));
-  if (projectsEl.childElementCount === 0) projectsEl.append(node('div', 'tree-hint', 'Нет проектов — создайте кнопкой справа'));
+  if (projectsEl.childElementCount === 0) projectsEl.append(node('div', 'tree-hint', 'Нет проектов — «+» справа от «Проекты»'));
 
   // Чаты вне проектов
   const loose = node('ul', 'tree-children tree-root');
@@ -263,9 +263,17 @@ function projectMenu(project, archived) {
 function openMenu(anchor, items) {
   closeMenu();
   menuEl.replaceChildren(...items.map((item) => {
-    const b = node('button', `menu-item${item.danger ? ' danger' : ''}`, item.label);
+    if (item.header) return node('div', 'menu-header', item.header);
+    if (item.separator) return node('div', 'menu-separator');
+    const b = node('button', `menu-item${item.danger ? ' danger' : ''}${item.checked !== undefined ? ' menu-check' : ''}`);
     b.type = 'button';
-    b.setAttribute('role', 'menuitem');
+    if (item.checked !== undefined) {
+      b.setAttribute('role', 'menuitemradio');
+      b.setAttribute('aria-checked', String(item.checked));
+    }
+    b.append(node('span', 'menu-label', item.label));
+    if (item.hint) b.append(node('span', 'menu-hint', item.hint));
+    if (item.checked === undefined) b.setAttribute('role', 'menuitem');
     b.addEventListener('click', (e) => {
       e.stopPropagation();
       if (item.confirm) {
@@ -290,7 +298,7 @@ function openMenu(anchor, items) {
   const height = menuEl.offsetHeight;
   menuEl.style.left = `${Math.max(4, Math.min(r.left, window.innerWidth - width - 4))}px`;
   menuEl.style.top = `${r.bottom + height + 4 > window.innerHeight ? Math.max(4, r.top - height - 4) : r.bottom + 4}px`;
-  menuEl.querySelector('button')?.focus();
+  (menuEl.querySelector('[aria-checked=true]') ?? menuEl.querySelector('button'))?.focus();
 }
 
 function closeMenu() {
@@ -414,6 +422,10 @@ async function newProject() {
 
 document.getElementById('btn-new-chat').addEventListener('click', () => newChat());
 document.getElementById('btn-new-chat-2').addEventListener('click', () => newChat());
+document.getElementById('btn-new-chat-3').addEventListener('click', (e) => {
+  e.stopPropagation();
+  newChat();
+});
 document.getElementById('btn-new-project').addEventListener('click', (e) => {
   e.stopPropagation();
   newProject();

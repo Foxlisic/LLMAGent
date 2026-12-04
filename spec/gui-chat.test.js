@@ -324,6 +324,11 @@ test('свойства: наследование при создании (про
     await assert.rejects(chat.saveSettings('chat', inProject.id, { ...v, root: 'rel/dir' }), /полный путь/);
     await assert.rejects(chat.saveSettings('chat', inProject.id, { ...v, root: path.join(other, 'nope') }), /не найден/);
     await assert.rejects(chat.saveSettings('chat', inProject.id, { ...v, docker_profile: 'nope' }), /Нет профиля «nope»/);
+    await assert.rejects(chat.saveSettings('chat', inProject.id, { ...v, reasoning: 'max' }), /«max» неизвестен/);
+    const r = await chat.saveSettings('chat', inProject.id, { ...v, reasoning: 'none' });
+    assert.deepEqual([r.values.reasoning, r.own.includes('reasoning')], ['none', true]);
+    assert.equal((await chat.saveSettings('chat', inProject.id, { ...r.values, reasoning: null })).values.reasoning, null, 'null — как у модели');
+    assert.ok(s.options.reasoning.includes('xhigh') && s.options.models.some((m) => m.name === 'strata' && m.reasoning === 'high'));
     assert.throws(() => chat.settings('chat', 999), /Нет чата №999/);
 });
 
@@ -334,7 +339,7 @@ test('свойства чата в сеансе: промпт, выключен�
     const c = chat.createChat();
     const v = chat.settings('chat', c.id).values;
     const model = chat.settings('chat', c.id).options.models.at(-1).name;
-    await chat.saveSettings('chat', c.id, { ...v, prompt: 'Ты краток.', tools_off: ['search'], root: other, model });
+    await chat.saveSettings('chat', c.id, { ...v, prompt: 'Ты краток.', tools_off: ['search'], root: other, model, reasoning: 'low' });
 
     const from = llm.requests.length;
     llm.push(call('c1', 'list_dir', {}), answer('ok'));
@@ -342,6 +347,7 @@ test('свойства чата в сеансе: промпт, выключен�
     await done(assistantMessage.id);
     const [first] = chatRequests(from);
     assert.match(first.messages[0].content, /^Ты краток\./);
+    assert.equal(first.reasoning_effort, 'low', 'уровень рассуждений из свойств');
     const names = first.tools.map((x) => x.function.name);
     assert.ok(names.includes('list_dir') && !names.includes('search'), 'search выключен');
     assert.match(store.getMessage(assistantMessage.id)?.steps[0].result, /only-here\.txt/, 'рабочий каталог из свойств');

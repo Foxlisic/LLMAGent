@@ -18,6 +18,20 @@ const KIND_NOTE = {
 
 let settingsOpen = null; // {kind, id}
 
+// Уровни рассуждений (reasoning_effort) по-русски
+const REASONING_TITLE = {
+  none: 'без рассуждений', minimal: 'минимальный', low: 'низкий', medium: 'средний', high: 'высокий', xhigh: 'очень высокий',
+};
+
+function reasoningTitle(level) {
+  return level === null || level === undefined ? 'решает сервер' : `${REASONING_TITLE[level] ?? level} (${level})`;
+}
+
+// «Как у модели (high)» — уровень модели из llm.json
+function modelReasoning(options, model) {
+  return options.models.find((m) => m.name === model)?.reasoning ?? null;
+}
+
 function showChatView() {
   settingsOpen = null;
   settingsView.hidden = true;
@@ -96,6 +110,22 @@ function renderSettings(s) {
   // Модель, профиль песочницы
   const model = select(s.options.models, v.model);
   model.name = 'model';
+
+  // Рассуждения: пусто — как у модели
+  const reasoning = node('select', 'settings-input');
+  reasoning.name = 'reasoning';
+  const asModel = node('option');
+  asModel.value = '';
+  const fillAsModel = () => { asModel.textContent = `Как у модели: ${reasoningTitle(modelReasoning(s.options, model.value))}`; };
+  fillAsModel();
+  reasoning.append(asModel);
+  for (const level of s.options.reasoning) {
+    const opt = node('option', null, reasoningTitle(level));
+    opt.value = level;
+    reasoning.append(opt);
+  }
+  reasoning.value = v.reasoning ?? '';
+  model.addEventListener('change', fillAsModel);
   const profile = s.options.profiles.length > 0 ? select(s.options.profiles, v.docker_profile) : null;
   if (profile) profile.name = 'docker_profile';
 
@@ -145,6 +175,7 @@ function renderSettings(s) {
     title, note,
     field('Рабочий каталог', rootRow, { own: own.has('root'), reset: resetField('root'), hint: `Корень проекта для инструментов и памяти. По умолчанию: ${d.root}` }),
     field('Модель', model, { own: own.has('model'), reset: resetField('model'), hint: 'Из storage/llm.json' }),
+    field('Рассуждения', reasoning, { own: own.has('reasoning'), reset: resetField('reasoning'), hint: 'Уровень рассуждений (reasoning_effort): меньше — быстрее ответ, больше — тщательнее. По умолчанию — как у модели в llm.json' }),
     ...(profile ? [field('Профиль песочницы', profile, { own: own.has('docker_profile'), reset: resetField('docker_profile'), hint: 'Из storage/docker.json — с ним запускается sandbox_start, если модель не указала другой' })] : []),
     field('Главный системный промпт', prompt, { own: own.has('prompt'), reset: resetField('prompt'), hint: 'К нему агент сам добавляет правила инструментов и память проекта. Пусто — по умолчанию' }),
     field('Инструменты', toolsBox, { own: own.has('tools_off'), reset: resetField('tools_off'), hint: 'По умолчанию включены все. Выключенные модель не видит' }),
@@ -176,6 +207,7 @@ function collect() {
   return {
     root: f.querySelector('[name=root]').value,
     model: f.querySelector('[name=model]').value,
+    reasoning: f.querySelector('[name=reasoning]').value || null,
     docker_profile: f.querySelector('[name=docker_profile]')?.value ?? null,
     prompt: f.querySelector('[name=prompt]').value,
     tools_off: [...f.querySelectorAll('input[name=tool]')].filter((cb) => !cb.checked).map((cb) => cb.value),

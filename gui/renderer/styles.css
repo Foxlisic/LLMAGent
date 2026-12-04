@@ -1138,7 +1138,7 @@ body.maximized .icon-restore  { display: block; }
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
-  margin-bottom: 6px;
+  margin-bottom: 14px;
 }
 
 .message-image { margin: 0; max-width: 260px; }

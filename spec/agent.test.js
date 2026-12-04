@@ -290,3 +290,60 @@ test('свои части промпта (свойства в окне): пам�
     assert.match(own, /^База\.\n\nШАПКА\n\n# Память\nкарта\n?\n\nПОДВАЛ\nПРАВИЛА\nКОНТЕКСТ\n/);
     assert.ok(!own.includes(DEFAULT_PROMPTS.memory_header) && !own.includes(DEFAULT_PROMPTS.tools));
 });
+
+test('картинки в диалоге: живут imageTurns ходов, потом — текст; при нехватке контекста — только текущего хода', async (t) => {
+    const { agent } = setup(t);
+    const { apiMessages, imageTokens } = await import('../lib/agent/base-agent.js');
+    const img = (id) => ({ id, url: `data:image/png;base64,${'A'.repeat(4000)}`, width: 280, height: 140 });
+    agent.setImageTurns(2);
+    const from = llm.requests.length;
+    llm.push({ json: completion('1') }, { json: completion('2') }, { json: completion('3') });
+    await agent.ask('первый [Картинка #1]', null, { images: [img(1)] });
+    await agent.ask('второй');
+    await agent.ask('третий');
+    const [r1, r2, r3] = bodies(from);
+    const parts = (b) => b.messages.filter((m) => Array.isArray(m.content)).map((m) => m.content[0].text);
+    assert.deepEqual(parts(r1), ['первый [Картинка #1]']);
+    assert.equal(r1.messages.at(-1).content[1].image_url.url, img(1).url);
+    assert.deepEqual(parts(r2), ['первый [Картинка #1]'], 'второй ход — картинка ещё в диалоге');
+    assert.deepEqual(parts(r3), [], 'третий — только текст с отметкой');
+    assert.ok(r3.messages.some((m) => m.content === 'первый [Картинка #1]'));
+    assert.ok(!JSON.stringify(r3).includes('"images"') && !JSON.stringify(r3).includes('synthetic'), 'служебных полей в запросе нет');
+
+    // оценка: токены картинки (10×5 квадратов 28px + 2), base64 в символы не идёт
+    const msgs = [{ role: 'user', content: 'x', images: [img(1)] }];
+    assert.equal(imageTokens(msgs), 52);
+    assert.deepEqual(apiMessages(msgs)[0].content.map((c) => c.type), ['text', 'image_url']);
+
+    // контекст почти полон — картинки прошлых ходов уходят сразу, картинка текущего хода остаётся
+    const small = setup(t, { context: 3000 }).agent.setImageTurns(5);
+    llm.push({ json: completion('a') }, { json: completion('b') });
+    await small.ask('старый', null, { images: [img(2)] });
+    const big = { ...img(3), width: 1400, height: 1400 }; // ≈2500 токенов — больше 60% лимита
+    const f2 = llm.requests.length;
+    await small.ask('новый', null, { images: [big] });
+    const [last] = bodies(f2);
+    assert.deepEqual(parts(last), ['новый'], 'картинка прошлого хода — отметкой');
+});
+
+test('read_image: картинка — следующим сообщением после результата; модель без картинок — только описание', async (t) => {
+    const { ImageTools } = await import('../lib/tools/image-tools.js');
+    const { ToolFailure } = await import('../lib/tools/failure.js');
+    const { agent } = setup(t);
+    const runner = /** @type {any} */ (agent)._tools;
+    const stored = { id: 7, name: 'a.png', width: 56, height: 28, description: 'Кот.', status: 'done', url: 'data:image/png;base64,QQ==' };
+    new ImageTools({ get: (id) => (id === 7 ? stored : null) }, agent, true).register(runner);
+    assert.ok(runner.names().includes('read_image'));
+    const from = llm.requests.length;
+    llm.push(callsReply(toolCall('c1', 'read_image', { id: 7 })), { json: completion('Вижу кота.') });
+    await agent.ask('что на #7?');
+    const [, second] = bodies(from);
+    const tool = second.messages.find((m) => m.role === 'tool');
+    assert.equal(tool.content.split('\n')[0], 'Картинка #7 «a.png», 56×28 — приложена следующим сообщением.');
+    const shown = second.messages.at(-1);
+    assert.deepEqual([shown.role, shown.content[0].text, shown.content[1].image_url.url], ['user', '[Картинка #7 по запросу read_image]', stored.url]);
+
+    const blind = new ImageTools({ get: () => stored }, agent, false);
+    assert.match(blind.read({ id: '7' }), /не понимает картинки — доступно только описание\.\nРаспознано раньше:\nКот\./);
+    assert.throws(() => new ImageTools({ get: () => null }, agent, true).read({ id: '3' }), (e) => e instanceof ToolFailure && /Нет картинки #3/.test(e.message));
+});

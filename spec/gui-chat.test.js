@@ -335,7 +335,7 @@ test('свойства: наследование при создании (про
     await assert.rejects(chat.saveSettings('chat', inProject.id, { ...v, prompts: { nope: 'x' } }), /Нет части промпта «nope»/);
     assert.deepEqual(v.prompts, s.defaults.prompts, 'по умолчанию — встроенные тексты всех частей');
     assert.deepEqual(s.options.prompts.map((x) => x.key),
-        ['memory_header', 'memory_footer', 'tools', 'context', 'archive', 'docs', 'memory', 'sandbox', 'pandoc', 'summarize', 'vision']);
+        ['memory_header', 'memory_footer', 'tools', 'context', 'archive', 'docs', 'memory', 'sandbox', 'pandoc', 'images', 'summarize', 'vision']);
     const r = await chat.saveSettings('chat', inProject.id, { ...v, reasoning: 'none' });
     assert.deepEqual([r.values.reasoning, r.own.includes('reasoning')], ['none', true]);
     assert.equal((await chat.saveSettings('chat', inProject.id, { ...r.values, reasoning: null })).values.reasoning, null, 'null — как у модели');
@@ -498,13 +498,19 @@ test('картинки: распознавание до ответа, в воп�
     assert.deepEqual(chat.history(0).messages[0].images.map((i) => i.description), ['На картинке кот.']);
     assert.deepEqual([...chat.image(1)], [...PNG]);
 
-    // следующий ход: картинки нет, в истории — текст с отметкой
+    // следующие ходы: картинка ещё в диалоге chat_image_turns (3) хода, потом — только отметка
+    const mark = 'Что тут?\n\n[Картинка #1 «a.png», 2×1 — распознано:\nНа картинке кот.\n]';
     const from2 = llm.requests.length;
-    llm.push(answer('ок'));
+    llm.push(answer('ок'), answer('ок'), answer('ок'));
     await done(chat.send(0, 'А цвет?').assistantMessage.id);
-    const [next] = chatRequests(from2);
-    assert.equal(next.messages[1].content, 'Что тут?\n\n[Картинка #1 «a.png», 2×1 — распознано:\nНа картинке кот.\n]');
-    assert.ok(next.messages.every((m) => typeof m.content === 'string'));
+    await done(chat.send(0, 'А размер?').assistantMessage.id);
+    await done(chat.send(0, 'А ещё?').assistantMessage.id);
+    const [n2, n3, n4] = chatRequests(from2);
+    assert.equal(n2.messages[1].content[1].type, 'image_url');
+    assert.equal(n3.messages[1].content[1].type, 'image_url');
+    assert.equal(n4.messages[1].content, mark, 'четвёртый ход — отметка вместо картинки');
+    assert.ok(n4.messages.every((m) => typeof m.content === 'string'));
+    const next = n4;
 
     // после перезапуска (новый сеанс из БД) — та же отметка
     assert.equal(restorable(chat.history(0).messages, [])[0].content, next.messages[1].content);
@@ -541,4 +547,22 @@ test('картинки: распознавание не удалось — от�
     assert.equal(m?.status, 'done');
     assert.equal(m?.steps[0].status, 'error');
     assert.equal(store.getImage(1)?.status, 'error');
+});
+
+test('read_image в окне: только картинки этого чата', async (t) => {
+    const { chat, done } = setup(t);
+    const other = chat.createChat();
+    llm.push({ json: completion('Кот.') }, answer('ок'));
+    await done(chat.send(0, 'см.', [{ name: 'a.png', data: PNG }]).assistantMessage.id);
+    llm.push(call('c1', 'read_image', { id: 1 }), answer('нет доступа'));
+    const from = llm.requests.length;
+    await done(chat.send(other.id, 'покажи #1').assistantMessage.id);
+    const [, second] = chatRequests(from);
+    assert.match(second.messages.find((m) => m.role === 'tool').content, /^Ошибка: Нет картинки #1 в этом диалоге/);
+
+    llm.push(call('c2', 'read_image', { id: 1 }), answer('вижу'));
+    const from2 = llm.requests.length;
+    await done(chat.send(0, 'ещё раз #1').assistantMessage.id);
+    const [, again] = chatRequests(from2);
+    assert.equal(again.messages.at(-1).content[1].type, 'image_url');
 });

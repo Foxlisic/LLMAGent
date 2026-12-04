@@ -474,8 +474,8 @@ export class ChatService {
         try {
             const session = await this.session(chatId, [userId, messageId]);
             const seen = await this._recognize(chatId, images, upsert, controller.signal);
-            const urls = seen.length > 0 && this._modelSees(chatId) ? seen.map((img) => this._dataUrl(img.id)) : [];
-            const response = await session.agent.ask(withImages(question, seen), push, { signal: controller.signal, images: urls });
+            const pics = seen.length > 0 && this._modelSees(chatId) ? seen.map((img) => this._agentImage(img)) : [];
+            const response = await session.agent.ask(withImages(question, seen), push, { signal: controller.signal, images: pics });
             state.status = controller.signal.aborted || response.finishReason === 'stopped' ? 'stopped' : 'done';
             state.stats = answerStats(response, session.agent, (performance.now() - started) / 1000);
         } catch (err) {
@@ -558,6 +558,25 @@ export class ChatService {
         return this.catalog.info().options.models.find((m) => m.name === values.model)?.vision ?? false;
     }
 
+    /**
+     * Картинка этого чата для read_image (чужая или несуществующая — null)
+     * @param {number} chatId
+     * @param {number} id
+     */
+    _storedImage(chatId, id) {
+        const img = this.store.getImage(id);
+        if (img === null || img.chat_id !== chatId) return null;
+        return { ...img, url: this._dataUrl(id) };
+    }
+
+    /**
+     * Картинка для агента: номер, PNG data:-URL, размер (для оценки токенов)
+     * @param {ImageRow} img
+     */
+    _agentImage(img) {
+        return { id: img.id, url: this._dataUrl(img.id), width: img.width, height: img.height };
+    }
+
     /** @param {number} id */
     _dataUrl(id) {
         const data = this.store.imageData(id);
@@ -592,6 +611,8 @@ export class ChatService {
                     root: values.root,
                     prompt: values.prompt,
                     prompts: ownPrompts(values.prompts),
+                    images: { get: (id) => this._storedImage(chatId, id) },
+                    imagesVisible: this._modelSees(chatId),
                     toolsOff: values.tools_off,
                     sandboxProfile: values.docker_profile,
                     baseDir: this._baseDir,

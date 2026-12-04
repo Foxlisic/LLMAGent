@@ -28,6 +28,7 @@ Until 2026-12-04 the agent was PHP (history: `doc/step19…step28`).
 | `gui/main/{main,chat,db}.js` | Electron window + IPC (ESM) / chat on the agent, agent steps → `steps` + `stats` (`chat:step`) / SQLite projects + folders + chats (`storage/db/agent-ask.db`, v4) |
 | `gui/main/settings.js` | properties of project / folder / chat: prompt, prompts (parts), tools_off, model, reasoning, docker_profile, root — overrides only, copy at creation |
 | `lib/agent/prompts.js` | list of replaceable system-prompt parts (key → built-in text) |
+| `lib/tools/image-tools.js` | `read_image(id)` — re-show a chat image (window only); image lives `chat_image_turns` turns, then its text mark |
 | `lib/agent/vision.js`, `gui/main/images.js` | image recognition request + marks `[Картинка #N …]` / checking and re-encoding user images (nativeImage → PNG) |
 | `lib/tools/brief.js` | window line for a tool call: `describeCall` (`label`, `brief` template), `resultSummary` |
 | `gui/preload/preload.cjs`, `gui/renderer/` | IPC bridge (CJS) / window UI from StrataChat (keep its look); `sidebar.js` — projects, folders, chats, menu, drag and drop; `settings.js` — properties page |

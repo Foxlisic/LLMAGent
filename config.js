@@ -41,6 +41,7 @@ export const SETTINGS = {
     chat_fold_at: { type: 'number', default: 0.6, min: 0, max: 1, help: 'доля лимита контекста, после которой ранние ходы сворачиваются в сводку; 0 — выключено' },
     chat_fold_to: { type: 'number', default: 0.3, min: 0, max: 1, help: 'до какой доли лимита сворачивать' },
     chat_keep_turns: { type: 'integer', default: 2, min: 1, help: 'последних ходов (с текущим), которые не сворачиваются' },
+    chat_image_turns: { type: 'integer', default: 3, min: 1, help: 'окно: сколько ходов (с тем, где прислали) картинка остаётся в диалоге, дальше — её текстовая отметка; при нехватке контекста — раньше; перечитать — read_image' },
     chat_fold_llm: { type: 'boolean', default: true, help: 'итог сводки пишет модель (один запрос на партию); false — только заметки и ход по номерам #N' },
     allowed_commands: { type: 'string[]', default: ['rg', 'cat', 'head', 'tail', 'wc', 'ls', 'file'], help: 'программы, которые можно объявлять инструментами (только чтение)' },
 
@@ -142,6 +143,7 @@ export function loadConfig({ file = SETTINGS_FILE, env = process.env } = {}) {
         chat_fold_at: /** @type {number} */ (v.chat_fold_at),
         chat_fold_to: /** @type {number} */ (v.chat_fold_to),
         chat_keep_turns: /** @type {number} */ (v.chat_keep_turns),
+        chat_image_turns: /** @type {number} */ (v.chat_image_turns),
         chat_fold_llm: /** @type {boolean} */ (v.chat_fold_llm),
         allowed_commands: /** @type {string[]} */ (v.allowed_commands),
 

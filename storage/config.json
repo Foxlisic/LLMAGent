@@ -13,6 +13,7 @@
     "chat_fold_at": 0.6,
     "chat_fold_to": 0.3,
     "chat_keep_turns": 2,
+    "chat_image_turns": 3,
     "chat_fold_llm": true,
     "allowed_commands": [
         "rg",

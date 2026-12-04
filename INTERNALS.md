@@ -124,8 +124,14 @@ registration before the agent starts.
   `generate()` → `_recognize()`: per image a tool-like step `describe_image` («Распознавание картинки»), request via
   `lib/agent/vision.js` `describeImage()` (non-stream, system prompt = prompt part `vision`) to `vision_model ??
   model`; the model needs `vision: true` in llm.json, else `skipped`. `withImages()` appends `imagesNote()` marks to
-  the question; `BaseAgent.ask(text, onDelta, {images})` sends data URLs as `image_url` parts **only in that turn**
-  (history keeps the text; no calibration on such requests). `restorable()` rebuilds user turns with the marks.
+  the question; `BaseAgent.ask(text, onDelta, {images: AgentImage[]})` keeps them on the history message
+  (`images` field, never sent as is): `apiMessages()` turns them into `image_url` parts; `_dropImages()` before
+  each request removes images older than `setImageTurns(n)` questions (config `chat_image_turns`, default 3) and,
+  when `contextUsed()` exceeds the fold threshold (`chat_fold_at`, else 0.6), all but the current turn's — the text
+  mark stays. Estimates: `chars()` ignores `images`/`synthetic`, `imageTokens()` adds ⌈w/28⌉·⌈h/28⌉+2 per image
+  (also subtracted before `_calibrate`). `read_image` (`lib/tools/image-tools.js`, handler `image.read`, only when
+  `createSession({images})` — the window): `BaseAgent.attachImage()` → after the tool results a `synthetic` user
+  message «[Картинка #N по запросу read_image]» with the image; source is limited to the chat's own images. `restorable()` rebuilds user turns with the marks.
   Renderer `images.js` (loaded before `renderer.js`): attachments, `chat.image(id)` → blob URL (CSP `img-src blob:`),
   `chat:image` updates the caption.
 - Properties (`gui/main/settings.js`, `SettingsCatalog`): fields `prompt`, `prompts` (key → text, own parts only), `vision_model`,

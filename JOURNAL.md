@@ -19,6 +19,11 @@
 Правило: после любой правки файлов проекта — запись в раздел текущей даты через `memory_update`
 (`file=JOURNAL.md`, `mode=prepend`; нет раздела даты — `mode=create` перед последней датой).
 Запись короткая; подробности шага (что, зачем, решения, проверка) — отдельным файлом в `doc/stepNN-….md`.
+- Повторный прогон в песочнице (bridge, Node v22.23.5): `npm ci && timeout 550 npm run check` → **160/160 pass, fail 0**
+  (tsc прошёл), и отдельно `node --test spec/sandbox-golden.test.js` → 1 pass. B16 закрыт: в `norm()`
+  (spec/sandbox-golden.test.js:50-58) подмена `ROOT` → `LOCAI` убрана, эталон (`spec/golden/sandbox-run.json`)
+  хранит `/tmp/workspace` как есть — тест одинаково зелёный и на хосте, и внутри песочницы. B15: полный
+  `npm run check` в песочнице прошёл за ~19 с, 137/OOM нет → закрыт. Файлы проекта не менялись.
 
 ## 2026-12-04
 

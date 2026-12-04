@@ -8,6 +8,7 @@ import { ROOT, SETTINGS, loadConfig } from '../../config.js';
 import { createSession } from '../../lib/app/session.js';
 import { Client, LlmError, ModelRegistry } from '../../lib/llm/index.js';
 import { DEFAULT_CHAT_TITLE } from './db.js';
+import { SettingsCatalog } from './settings.js';
 
 const FLUSH_INTERVAL_MS = 500; // как часто сохранять в БД частичный ответ
 const RESULT_PREVIEW = 1000;   // символов результата инструмента в карточке шага
@@ -26,15 +27,20 @@ const AUTO_TITLE_MAX = 60;     // название нового чата — н�
  * @typedef {{seconds: number, finish: ?string, prompt_tokens: ?number, completion_tokens: ?number, tps: ?number,
  *   context_used: number, context_limit: number, context_pct: number, compacted: number}} Stats
  * @typedef {object} ChatOptions
- * @property {() => Record<string, any>} [settings] настройки агента (по умолчанию — storage/ ask + выбранная модель)
+ * @property {() => Record<string, any>} [load] настройки (по умолчанию loadConfig: storage/config.json)
+ * @property {(config: Record<string, any>, model: string) => Record<string, any>} [apply]
+ *   настройки + модель из llm.json (по умолчанию ModelRegistry.apply)
  * @property {string} [baseDir]  корень LocAI (Dockerfile песочницы)
- * @property {?string} [root]    корень проекта для инструментов; null — tools_root из config.json или текущая папка
+ * @property {?string} [root]    рабочий каталог по умолчанию; null — tools_root из config.json или текущая папка
  */
 
-/** Настройки как у консоли: storage/config.json + модель, выбранная в llm.json */
-function defaultSettings() {
-    const config = loadConfig();
-    return new ModelRegistry(config.llm_file, config.config_file).apply(config);
+/**
+ * Модель из llm.json поверх настроек — как у консоли
+ * @param {Record<string, any>} config
+ * @param {string} model
+ */
+function applyModel(config, model) {
+    return new ModelRegistry(config.llm_file, config.config_file).apply(config, model);
 }
 
 export class ChatService {
@@ -60,13 +66,14 @@ export class ChatService {
         /** @type {Map<number, {log: (kind: string, text: string) => void, tool: (event: ToolEvent) => void}>}
          *  куда пишут шаги агента текущего ответа */
         this.sinks = new Map();
-        this._settings = opts.settings ?? defaultSettings;
+        this._load = opts.load ?? (() => loadConfig());
+        this._apply = opts.apply ?? applyModel;
         this._baseDir = opts.baseDir ?? ROOT;
-        this._root = opts.root ?? null;
-        /** @type {?Record<string, any>} */
-        this._config = null;
-        /** @type {?Client} */
-        this._client = null;
+        this.catalog = new SettingsCatalog({ load: this._load, root: opts.root ?? null });
+        /** @type {Map<string, Client>} клиент модели — один на модель */
+        this._clients = new Map();
+        /** @type {Set<number>} свойства чата сменились во время ответа — сеанс пересоздать после него */
+        this.stale = new Set();
     }
 
     /**
@@ -82,16 +89,27 @@ export class ChatService {
         return { chat, messages, busy: this.active.has(chatId) };
     }
 
-    // ---------- Список: папки и чаты ----------
+    // ---------- Список: проекты, папки, чаты ----------
 
-    /** Всё для боковой панели: папки, чаты (и архивные), какие чаты сейчас отвечают */
+    /** Всё для боковой панели: проекты, папки, чаты (и архивные), какие чаты сейчас отвечают */
     tree() {
-        return { folders: this.store.listFolders(), chats: this.store.listChats(), busy: [...this.active.keys()] };
+        return {
+            projects: this.store.listProjects(),
+            folders: this.store.listFolders(),
+            chats: this.store.listChats(),
+            busy: [...this.active.keys()],
+        };
     }
 
-    /** @param {?number} [folderId] */
-    createChat(folderId = null) {
-        const chat = this.store.createChat({ folderId });
+    /**
+     * Новый чат: в общей области, в корне проекта или в папке. Свойства — копия свойств папки (или проекта)
+     * @param {?number} [projectId]
+     * @param {?number} [folderId]
+     */
+    createChat(projectId = null, folderId = null) {
+        const parent = folderId !== null ? this.store.requireFolder(folderId)
+            : projectId !== null ? this.store.requireProject(projectId) : null;
+        const chat = this.store.createChat({ projectId, folderId, settings: { ...(parent?.settings ?? {}) } });
         this._changed();
         return chat;
     }
@@ -115,11 +133,13 @@ export class ChatService {
     }
 
     /**
+     * Перенести (свойства чата не меняются: они берутся от папки только при создании)
      * @param {number} chatId
-     * @param {?number} folderId null — в общую область
+     * @param {?number} projectId null — в общую область
+     * @param {?number} [folderId]
      */
-    moveChat(chatId, folderId) {
-        this.store.moveChat(chatId, folderId);
+    moveChat(chatId, projectId, folderId = null) {
+        this.store.moveChat(chatId, projectId, folderId);
         this._changed();
     }
 
@@ -131,18 +151,59 @@ export class ChatService {
         this.store.requireChat(chatId);
         this.stop(chatId);
         await this.jobs.get(chatId)?.catch(() => {});
-        const session = this.sessions.get(chatId);
-        this.sessions.delete(chatId);
-        if (session !== undefined) {
-            await session.then((s) => s.shutdown(), () => {});
-        }
+        await this._dropSession(chatId);
         this.store.deleteChat(chatId);
         this._changed();
     }
 
     /** @param {unknown} [title] */
-    createFolder(title) {
-        const folder = this.store.createFolder(title);
+    createProject(title) {
+        const project = this.store.createProject({ title: title ?? undefined });
+        this._changed();
+        return project;
+    }
+
+    /**
+     * @param {number} projectId
+     * @param {unknown} title
+     */
+    renameProject(projectId, title) {
+        this.store.renameProject(projectId, title);
+        this._changed();
+    }
+
+    /**
+     * @param {number} projectId
+     * @param {boolean} archived
+     */
+    archiveProject(projectId, archived) {
+        this.store.archiveProject(projectId, archived);
+        this._changed();
+    }
+
+    /**
+     * @param {number} projectId
+     * @param {boolean} collapsed
+     */
+    collapseProject(projectId, collapsed) {
+        this.store.collapseProject(projectId, collapsed);
+        this._changed();
+    }
+
+    /** Проект и его папки — удалить; чаты — в общую область @param {number} projectId */
+    deleteProject(projectId) {
+        this.store.deleteProject(projectId);
+        this._changed();
+    }
+
+    /**
+     * Новая папка в проекте — свойства копией свойств проекта
+     * @param {number} projectId
+     * @param {unknown} [title]
+     */
+    createFolder(projectId, title) {
+        const project = this.store.requireProject(projectId);
+        const folder = this.store.createFolder({ projectId, title: title ?? undefined, settings: { ...project.settings } });
         this._changed();
         return folder;
     }
@@ -174,10 +235,78 @@ export class ChatService {
         this._changed();
     }
 
-    /** Папку — удалить, её чаты — в общую область @param {number} folderId */
+    /** Папку — удалить, её чаты — в корень проекта @param {number} folderId */
     deleteFolder(folderId) {
         this.store.deleteFolder(folderId);
         this._changed();
+    }
+
+    // ---------- Свойства: промпт, инструменты, модель, профиль песочницы, рабочий каталог ----------
+
+    /**
+     * Свойства для страницы окна: действующие значения, какие заданы свои, значения по умолчанию, варианты
+     * @param {'project'|'folder'|'chat'} kind
+     * @param {number} id
+     */
+    settings(kind, id) {
+        const row = this._row(kind, id);
+        const { defaults, options } = this.catalog.info();
+        const values = this.catalog.effective(row.settings);
+        return { kind, id, title: row.title, values, own: Object.keys(row.settings), defaults, options };
+    }
+
+    /**
+     * Сохранить свойства. Дети (папки, чаты) не меняются — новое получат только новые. У чата — новый сеанс
+     * агента со следующего вопроса (переписка сохраняется; идёт ответ — после него).
+     * @param {'project'|'folder'|'chat'} kind
+     * @param {number} id
+     * @param {Record<string, any>} values
+     */
+    async saveSettings(kind, id, values) {
+        this._row(kind, id);
+        const clean = this.catalog.clean(values);
+        if (kind === 'project') this.store.setProjectSettings(id, clean);
+        else if (kind === 'folder') this.store.setFolderSettings(id, clean);
+        else {
+            this.store.setChatSettings(id, clean);
+            if (this.active.has(id)) this.stale.add(id);
+            else await this._dropSession(id);
+        }
+        this._changed();
+        return this.settings(kind, id);
+    }
+
+    /**
+     * @param {'project'|'folder'|'chat'} kind
+     * @param {number} id
+     */
+    _row(kind, id) {
+        if (kind === 'project') return this.store.requireProject(id);
+        if (kind === 'folder') return this.store.requireFolder(id);
+        if (kind === 'chat') return this.store.requireChat(id);
+        throw new Error(`Неизвестный вид: ${kind}`);
+    }
+
+    /**
+     * Модель чата для записи в сообщение (настройки с ошибкой — null: ошибку покажет сам ответ)
+     * @param {{settings: Record<string, any>}} chat
+     */
+    _modelOf(chat) {
+        try {
+            return this.catalog.effective(chat.settings).model;
+        } catch {
+            return null;
+        }
+    }
+
+    /** Закрыть сеанс агента чата (песочницы); следующий вопрос создаст новый @param {number} chatId */
+    async _dropSession(chatId) {
+        this.stale.delete(chatId);
+        const session = this.sessions.get(chatId);
+        this.sessions.delete(chatId);
+        if (session !== undefined) {
+            await session.then((s) => s.shutdown(), () => {});
+        }
     }
 
     /** Список в окне устарел — окно перечитает tree() */
@@ -204,7 +333,7 @@ export class ChatService {
         if (chat.archived) this.store.archiveChat(chatId, false);
 
         const userMessage = this.store.addMessage(chatId, 'user', question);
-        const assistantMessage = this.store.addMessage(chatId, 'assistant', '', { status: 'streaming', model: this._config?.model ?? null });
+        const assistantMessage = this.store.addMessage(chatId, 'assistant', '', { status: 'streaming', model: this._modelOf(chat) });
 
         const controller = new AbortController();
         this.active.set(chatId, controller);
@@ -315,6 +444,8 @@ export class ChatService {
         this.live.delete(messageId);
         // чат свободен до события: окно по chat:done сразу даёт отправить следующий вопрос
         this.active.delete(chatId);
+        // свойства сменились во время ответа — следующий вопрос пойдёт в новый сеанс (песочницы закрываются в фоне)
+        if (this.stale.has(chatId)) this._dropSession(chatId).catch(() => {});
         this.emit('chat:done', { chatId, messageId, status: state.status, error: state.error, stats: state.stats });
         this._changed(); // «отвечает» снят
     }
@@ -329,13 +460,19 @@ export class ChatService {
         let pending = this.sessions.get(chatId);
         if (pending === undefined) {
             pending = (async () => {
-                if (this._config === null || this._client === null) {
-                    this._config = this._settings();
-                    this._client = new Client(this._config);
+                // свойства чата (своё поверх настроек по умолчанию): модель, промпт, инструменты, песочница, каталог
+                const values = this.catalog.effective(this.store.requireChat(chatId).settings);
+                const config = this._apply(this._load(), values.model);
+                let client = this._clients.get(values.model);
+                if (client === undefined) {
+                    client = new Client(config);
+                    this._clients.set(values.model, client);
                 }
-                const config = this._config;
-                const session = await createSession(config, this._client, {
-                    root: this._root ?? config.tools_root ?? process.cwd(),
+                const session = await createSession(config, client, {
+                    root: values.root,
+                    prompt: values.prompt,
+                    toolsOff: values.tools_off,
+                    sandboxProfile: values.docker_profile,
                     baseDir: this._baseDir,
                     log: (kind, text) => this.sinks.get(chatId)?.log(kind, text),
                     onTool: (event) => this.sinks.get(chatId)?.tool(event),

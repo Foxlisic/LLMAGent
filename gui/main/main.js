@@ -3,7 +3,7 @@
 // ChatService; окно, preload и renderer перенесены из StrataChat без изменений внешнего вида.
 import fs from 'node:fs';
 import path from 'node:path';
-import { BrowserWindow, Menu, app, ipcMain, shell } from 'electron';
+import { BrowserWindow, Menu, app, dialog, ipcMain, shell } from 'electron';
 import { ROOT } from '../../config.js';
 import { ChatService, uiSettings } from './chat.js';
 import { Store } from './db.js';
@@ -103,22 +103,45 @@ ipcMain.handle('chat:history', (_event, chatId) => chat?.history(Number(chatId))
 ipcMain.handle('chat:send', (_event, chatId, text) => chat?.send(Number(chatId), text));
 ipcMain.on('chat:stop', (_event, chatId) => chat?.stop(Number(chatId)));
 
-// ---------- Список: папки и чаты (после изменений — событие chats:changed во все окна) ----------
+// ---------- Список: проекты, папки, чаты (после изменений — событие chats:changed во все окна) ----------
 
-/** @param {unknown} v id папки или null — общая область */
-const folderId = (v) => (v === null || v === undefined ? null : Number(v));
+/** @param {unknown} v id или null */
+const optId = (v) => (v === null || v === undefined ? null : Number(v));
+/** @param {unknown} v */
+const kindOf = (v) => {
+  if (v === 'project' || v === 'folder' || v === 'chat') return v;
+  throw new Error(`Неизвестный вид: ${String(v)}`);
+};
 
 ipcMain.handle('chats:tree', () => chat?.tree());
-ipcMain.handle('chats:create', (_event, folder) => chat?.createChat(folderId(folder)));
+ipcMain.handle('chats:create', (_event, project, folder) => chat?.createChat(optId(project), optId(folder)));
 ipcMain.handle('chats:rename', (_event, id, title) => chat?.renameChat(Number(id), title));
 ipcMain.handle('chats:archive', (_event, id, archived) => chat?.archiveChat(Number(id), Boolean(archived)));
-ipcMain.handle('chats:move', (_event, id, folder) => chat?.moveChat(Number(id), folderId(folder)));
+ipcMain.handle('chats:move', (_event, id, project, folder) => chat?.moveChat(Number(id), optId(project), optId(folder)));
 ipcMain.handle('chats:delete', (_event, id) => chat?.deleteChat(Number(id)));
-ipcMain.handle('folders:create', (_event, title) => chat?.createFolder(title ?? undefined));
+ipcMain.handle('projects:create', (_event, title) => chat?.createProject(title ?? undefined));
+ipcMain.handle('projects:rename', (_event, id, title) => chat?.renameProject(Number(id), title));
+ipcMain.handle('projects:archive', (_event, id, archived) => chat?.archiveProject(Number(id), Boolean(archived)));
+ipcMain.handle('projects:collapse', (_event, id, collapsed) => chat?.collapseProject(Number(id), Boolean(collapsed)));
+ipcMain.handle('projects:delete', (_event, id) => chat?.deleteProject(Number(id)));
+ipcMain.handle('folders:create', (_event, project, title) => chat?.createFolder(Number(project), title ?? undefined));
 ipcMain.handle('folders:rename', (_event, id, title) => chat?.renameFolder(Number(id), title));
 ipcMain.handle('folders:archive', (_event, id, archived) => chat?.archiveFolder(Number(id), Boolean(archived)));
 ipcMain.handle('folders:collapse', (_event, id, collapsed) => chat?.collapseFolder(Number(id), Boolean(collapsed)));
 ipcMain.handle('folders:delete', (_event, id) => chat?.deleteFolder(Number(id)));
+
+// ---------- Свойства проекта / папки / чата ----------
+
+ipcMain.handle('settings:get', (_event, kind, id) => chat?.settings(kindOf(kind), Number(id)));
+ipcMain.handle('settings:save', (_event, kind, id, values) => chat?.saveSettings(kindOf(kind), Number(id), values ?? {}));
+// Выбор рабочего каталога — системный диалог выбора папки
+ipcMain.handle('settings:pick-dir', async (event, current) => {
+  const win = senderWindow(event);
+  /** @type {Electron.OpenDialogOptions} */
+  const opts = { properties: ['openDirectory'], defaultPath: typeof current === 'string' ? current : undefined };
+  const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+  return res.canceled ? null : (res.filePaths[0] ?? null);
+});
 
 app.whenReady().then(() => {
   fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });

@@ -54,7 +54,9 @@ function norm(s, { proj, dock }) {
         .replace(/"locai\.owner": "\d+"/g, '"locai.owner": "PID"').replace(/"locai\.started": "\d+"/g, '"locai.started": "T"')
         .replace(/(?<![a-f0-9])[a-f0-9]{6}(?![a-f0-9])/g, 'ID')
         .replace(/locai-(docker|sbproj)-\w+/g, 'TMP')
-        .replaceAll(ROOT, 'LOCAI');
+        // ROOT не подменяем: путь проекта-хоста в ответы песочных инструментов не попадает
+        // (проект в тесте — временная папка PROJ), а при запуске тестов внутри песочницы
+        // ROOT == profile.workspace == /tmp/workspace и подмена ломала эталон.
 }
 
 test('sandbox_*: ответы, вызовы docker, compose и перенос — как в эталоне', async (t) => {

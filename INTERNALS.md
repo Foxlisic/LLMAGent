@@ -99,22 +99,38 @@ registration before the agent starts.
   paragraph.
   `active` is cleared **before** `chat:done` (the window may send the next question right away), and the job's
   `.finally` deletes only its own controller.
-- Multi-chat (DB v3): `folders(id, title, archived, collapsed, …)`, `chats.folder_id` (FK `ON DELETE SET NULL` —
-  deleting a folder moves its chats to the root), `chats.archived`. Only a **fresh** DB gets chat 0 (deleted chats
-  are not re-seeded). Archived folder hides its chats; restoring a chat whose folder is archived moves it to the
-  root. `ChatService` wraps `Store` CRUD and emits `chats:changed` after every change (and after send / done for
-  order, auto-title, busy) — the window re-reads `tree()` `{folders, chats, busy}`. `send()` auto-titles a chat
-  still named `Новый чат` with no messages (first line, ≤ 60 chars) and unarchives it. `history()` overlays the
-  in-memory `live` state of a streaming answer (DB is flushed only every 500 ms), so switching chats mid-answer
-  then appending `chat:delta` is consistent. `deleteChat()` aborts, awaits the chat's job, shuts its session down,
-  then deletes (messages cascade). `Store.getMessage()` returns `null` for a missing id.
-- `gui/renderer/sidebar.js` — tree, «…» menu (one `#menu`, delete confirm inside the menu, no native dialogs),
-  inline rename, HTML5 drag and drop (`application/x-chat-id`, targets `[data-drop]` = folder id | `root`).
-  Classic scripts share globals with `renderer.js` (`openChat`, `currentChatId`, `onTreeChanged`); the open chat
-  id is kept in `localStorage`. Events of other chats are ignored by `chatId !== currentChatId`.
+- Projects (DB v4): `projects(id, title, archived, collapsed, settings, …)`; `folders.project_id` (FK `ON DELETE
+  CASCADE`, one level, folders exist only inside a project); `chats.project_id` (`ON DELETE SET NULL`) and
+  `chats.folder_id` (`ON DELETE SET NULL`): deleting a folder moves its chats to the project root, deleting a
+  project deletes its folders and moves all its chats out of projects. Invariant `folder_id ⇒ project_id =
+  folder.project_id` is kept by `Store.place()`. v4 turned v3 top-level folders into projects (same ids, chats to
+  the project root). Only a **fresh** DB gets chat 0. Archived project/folder hides its content; restoring a chat
+  whose project is archived moves it out of projects, whose folder is archived — to the project root; a folder
+  cannot be restored while its project is archived. `ChatService` wraps `Store` CRUD and emits `chats:changed`
+  after every change (and after send / done for order, auto-title, busy) — the window re-reads `tree()`
+  `{projects, folders, chats, busy}`. `send()` auto-titles a chat still named `Новый чат` with no messages (first
+  line, ≤ 60 chars) and unarchives it. `history()` overlays the in-memory `live` state of a streaming answer (DB is
+  flushed only every 500 ms). `deleteChat()` aborts, awaits the chat's job, shuts its session down, then deletes.
+  `Store.getMessage()` returns `null` for a missing id.
+- Properties (`gui/main/settings.js`, `SettingsCatalog`): fields `prompt`, `tools_off`, `model`, `docker_profile`,
+  `root`; the `settings` column (JSON) stores **only overrides** of the defaults (`DEFAULT_PROMPT`, all tools on,
+  `ModelRegistry.selected()`, docker.json `default_profile`, `LOCAI_TOOLS_ROOT` / `tools_root` / cwd);
+  `effective()` = defaults + overrides; `clean()` validates (known model/profile/tools, absolute existing dir) and
+  drops values equal to defaults. Inheritance is a copy at creation (`createFolder` ← project, `createChat` ←
+  folder or project). `ChatService.session()` builds the session from the chat's effective values: `apply(load(),
+  model)` (client cached per model), `createSession({root, prompt, toolsOff, sandboxProfile})` → `ChatAgent(prompt)`,
+  `ToolRunner.disable()` (hidden from `apiTools()`/hints, call → «отключён»), `SandboxTools.useProfile()` (default
+  for `sandbox_start`, also its description). Saving chat properties drops the session (`stale` → after the running
+  answer); history is restored from the DB. IPC `settings:get|save|pick-dir` (pick-dir — `dialog.showOpenDialog`).
+- `gui/renderer/sidebar.js` — tree (projects → folders → chats, loose chats, archive), «…» menu (one `#menu`,
+  delete confirm inside the menu, no native dialogs), inline rename (tree re-render is suspended while renaming —
+  `chats:changed` would wipe the input), HTML5 drag and drop (`application/x-chat-id`, `[data-drop]` = `root` |
+  `p:<id>` | `f:<id>`). `gui/renderer/settings.js` — properties page (`#settings-view` replaces `.chat`). Classic
+  scripts share globals with `renderer.js` (`openChat`, `currentChatId`, `onTreeChanged`, `openSettings`,
+  `showChatView`); the open chat id is kept in `localStorage`. Events of other chats are ignored.
 - `gui/renderer/` — StrataChat layout (change its look only on request). UI rules from the user: **no UI
   animations** (sidebar, scrolling, chevrons — instant; only the streaming text and its cursor are live);
-  Markdown re-render ≤ every `renderIntervalMs` (config `gui_markdown_ms`, default 333, read once per window via
+  Markdown re-render ≤ every `renderIntervalMs` (config `gui_markdown_ms`, default 200, read once per window via
   IPC `app:ui-settings` → `uiSettings()` in `chat.js`; broken config.json → default); reasoning/agent steps are
   appended at once (reasoning into one text node). Auto-scroll: `follow` flag — off when the user moves the list
   up (`scrollTop` decreased), on at the very bottom (gap ≤ 2px) or by `scrollToBottom()`; growth handlers call

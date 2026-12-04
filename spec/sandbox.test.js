@@ -83,6 +83,20 @@ test('описание sandbox_start следует docker.json: только no
     assert.match(s2?.function.parameters.properties.network.description ?? '', /bridge — с интернетом.*по умолчанию none/);
 });
 
+test('профиль сеанса (свойства в окне): описание sandbox_start — по нему; неизвестный — ошибка сразу', (t) => {
+    const dir = fs.realpathSync(tmpDir(t));
+    const real = JSON.parse(fs.readFileSync(cfg.docker_file, 'utf8'));
+    const file = path.join(dir, 'docker.json');
+    const net = { network: 'bridge', network_allowed: ['none', 'bridge'] };
+    fs.writeFileSync(file, JSON.stringify({ ...real, profiles: { php: real.profiles.php, web: { ...real.profiles.php, ...net } } }));
+    const m = new SandboxManager(file, ROOT, path.join(dir, 'sandboxes'));
+    const runner = new ToolRunner(new ToolRegistry(cfg.tools_file, cfg.allowed_commands), ROOT, 5);
+    new SandboxTools(m, ROOT).useProfile('web').register(runner);
+    assert.match(runner.apiTools().find((x) => x.function.name === 'sandbox_start')?.function.description ?? '',
+        /по умолчанию bridge/);
+    assert.throws(() => new SandboxTools(m, ROOT).useProfile('nope'), /Нет профиля «nope»/);
+});
+
 test('Docker недоступен: понятная ошибка; list при старте агента не роняет его', async (t) => {
     fakeDocker(t, { FAKE_DOCKER_DOWN: '1' });
     const m = managerWith(t);

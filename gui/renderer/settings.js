@@ -1,0 +1,185 @@
+// ---------- Свойства проекта, папки, чата ----------
+// Отдельная страница вместо ленты чата. Одинаковые поля на всех уровнях: рабочий каталог, модель, профиль
+// песочницы, главный системный промпт, инструменты. Значения — действующие (своё или по умолчанию); у своего —
+// пометка и «Сбросить». Сохраняются только отличия от настроек по умолчанию (это делает main).
+// Наследование — при создании: папка получает копию свойств проекта, чат — папки (или проекта).
+
+const settingsApi = window.api.settings;
+const chatView = document.querySelector('.chat');
+const settingsView = document.getElementById('settings-view');
+const settingsForm = document.getElementById('settings-form');
+
+const KIND_TITLE = { project: 'Свойства проекта', folder: 'Свойства папки', chat: 'Свойства чата' };
+const KIND_NOTE = {
+  project: 'Новые папки и чаты проекта получают копию этих свойств. Уже созданные папки и чаты не меняются.',
+  folder: 'Новые чаты папки получают копию этих свойств. Уже созданные чаты не меняются.',
+  chat: 'Действуют со следующего вопроса (переписка сохраняется). Если чат сейчас отвечает — после ответа.',
+};
+
+let settingsOpen = null; // {kind, id}
+
+function showChatView() {
+  settingsOpen = null;
+  settingsView.hidden = true;
+  chatView.hidden = false;
+}
+
+function field(labelText, control, { own = false, hint = '', reset = null } = {}) {
+  const box = node('div', 'settings-field');
+  const head = node('div', 'settings-label');
+  head.append(node('span', null, labelText));
+  head.append(node('span', `settings-badge${own ? ' own' : ''}`, own ? 'своё' : 'по умолчанию'));
+  if (own && reset) {
+    const b = node('button', 'link-btn', 'Сбросить');
+    b.type = 'button';
+    b.addEventListener('click', reset);
+    head.append(b);
+  }
+  box.append(head, control);
+  if (hint) box.append(node('div', 'settings-hint', hint));
+  return box;
+}
+
+function select(options, value) {
+  const el = node('select', 'settings-input');
+  for (const o of options) {
+    const opt = node('option', null, o.description ? `${o.name} — ${o.description}` : o.name);
+    opt.value = o.name;
+    el.append(opt);
+  }
+  el.value = value;
+  return el;
+}
+
+async function openSettings(kind, id) {
+  closeMenu();
+  let s;
+  try {
+    s = await settingsApi.get(kind, id);
+  } catch (err) {
+    console.error(err);
+    return;
+  }
+  settingsOpen = { kind, id };
+  chatView.hidden = true;
+  settingsView.hidden = false;
+  renderSettings(s);
+}
+
+function renderSettings(s) {
+  const own = new Set(s.own);
+  const v = s.values;
+  const d = s.defaults;
+  const rerender = (values, ownNow) => renderSettings({ ...s, values, own: ownNow });
+  const resetField = (name) => () => {
+    const values = { ...collect(), [name]: d[name] };
+    rerender(values, [...own].filter((n) => n !== name));
+  };
+
+  const title = node('h1', 'settings-title', `${KIND_TITLE[s.kind]} «${s.title}»`);
+  const note = node('p', 'settings-note', KIND_NOTE[s.kind]);
+
+  // Рабочий каталог
+  const rootInput = node('input', 'settings-input');
+  rootInput.name = 'root';
+  rootInput.value = v.root;
+  rootInput.spellcheck = false;
+  const pick = node('button', 'btn', 'Выбрать…');
+  pick.type = 'button';
+  pick.addEventListener('click', async () => {
+    const dir = await settingsApi.pickDir(rootInput.value);
+    if (dir) rootInput.value = dir;
+  });
+  const rootRow = node('div', 'settings-row');
+  rootRow.append(rootInput, pick);
+
+  // Модель, профиль песочницы
+  const model = select(s.options.models, v.model);
+  model.name = 'model';
+  const profile = s.options.profiles.length > 0 ? select(s.options.profiles, v.docker_profile) : null;
+  if (profile) profile.name = 'docker_profile';
+
+  // Промпт
+  const prompt = node('textarea', 'settings-input settings-prompt');
+  prompt.name = 'prompt';
+  prompt.rows = 6;
+  prompt.value = v.prompt;
+
+  // Инструменты: включены все, кроме tools_off
+  const off = new Set(v.tools_off);
+  const tools = node('div', 'settings-tools');
+  for (const t of s.options.tools) {
+    const row = node('label', 'settings-tool');
+    row.title = t.description;
+    const cb = node('input');
+    cb.type = 'checkbox';
+    cb.name = 'tool';
+    cb.value = t.name;
+    cb.checked = !off.has(t.name);
+    row.append(cb, node('span', 'settings-tool-label', t.label), node('span', 'settings-tool-name', t.name));
+    tools.append(row);
+  }
+  const toolButtons = node('div', 'settings-row');
+  for (const [text, on] of [['Включить все', true], ['Выключить все', false]]) {
+    const b = node('button', 'link-btn', text);
+    b.type = 'button';
+    b.addEventListener('click', () => {
+      for (const cb of tools.querySelectorAll('input[type=checkbox]')) cb.checked = on;
+    });
+    toolButtons.append(b);
+  }
+  const toolsBox = node('div');
+  toolsBox.append(toolButtons, tools);
+
+  const error = node('div', 'settings-error');
+  error.hidden = true;
+  const save = node('button', 'btn btn-primary', 'Сохранить');
+  save.type = 'submit';
+  const cancel = node('button', 'btn', 'Отмена');
+  cancel.type = 'button';
+  cancel.addEventListener('click', showChatView);
+  const actions = node('div', 'settings-actions');
+  actions.append(error, cancel, save);
+
+  settingsForm.replaceChildren(
+    title, note,
+    field('Рабочий каталог', rootRow, { own: own.has('root'), reset: resetField('root'), hint: `Корень проекта для инструментов и памяти. По умолчанию: ${d.root}` }),
+    field('Модель', model, { own: own.has('model'), reset: resetField('model'), hint: 'Из storage/llm.json' }),
+    ...(profile ? [field('Профиль песочницы', profile, { own: own.has('docker_profile'), reset: resetField('docker_profile'), hint: 'Из storage/docker.json — с ним запускается sandbox_start, если модель не указала другой' })] : []),
+    field('Главный системный промпт', prompt, { own: own.has('prompt'), reset: resetField('prompt'), hint: 'К нему агент сам добавляет правила инструментов и память проекта. Пусто — по умолчанию' }),
+    field('Инструменты', toolsBox, { own: own.has('tools_off'), reset: resetField('tools_off'), hint: 'По умолчанию включены все. Выключенные модель не видит' }),
+    actions,
+  );
+  settingsForm.onsubmit = async (e) => {
+    e.preventDefault();
+    save.disabled = true;
+    try {
+      const saved = await settingsApi.save(s.kind, s.id, collect());
+      renderSettings(saved);
+      const ok = settingsForm.querySelector('.settings-error');
+      ok.textContent = 'Сохранено';
+      ok.classList.add('ok');
+      ok.hidden = false;
+      updateModelName();
+    } catch (err) {
+      error.classList.remove('ok');
+      error.textContent = String(err?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+      error.hidden = false;
+      save.disabled = false;
+    }
+  };
+}
+
+// Значения формы → объект свойств
+function collect() {
+  const f = settingsForm;
+  return {
+    root: f.querySelector('[name=root]').value,
+    model: f.querySelector('[name=model]').value,
+    docker_profile: f.querySelector('[name=docker_profile]')?.value ?? null,
+    prompt: f.querySelector('[name=prompt]').value,
+    tools_off: [...f.querySelectorAll('input[name=tool]')].filter((cb) => !cb.checked).map((cb) => cb.value),
+  };
+}
+
+document.getElementById('settings-back').addEventListener('click', showChatView);

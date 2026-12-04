@@ -1,0 +1,138 @@
+// @ts-check
+// Свойства проекта, папки и чата (окно). Одинаковый набор на всех уровнях:
+//   prompt          — главный системный промпт (ChatAgent);
+//   tools_off       — выключенные инструменты (по умолчанию включены все из storage/tool.json);
+//   model           — модель из storage/llm.json;
+//   docker_profile  — профиль песочницы из storage/docker.json по умолчанию;
+//   root            — рабочий каталог (корень проекта для инструментов и памяти).
+// В БД хранятся только отличия от настроек по умолчанию (config.json, llm.json, docker.json): поменяли настройки
+// по умолчанию — меняется всё, где свойство не задано своё. Наследование — при создании: папка получает копию
+// свойств проекта, чат — папки (или проекта); потом изменения родителя на детей не влияют (см. ChatService).
+import fs from 'node:fs';
+import path from 'node:path';
+import { loadConfig } from '../../config.js';
+import { DEFAULT_PROMPT } from '../../lib/agent/chat-agent.js';
+import { ModelRegistry } from '../../lib/llm/index.js';
+import { ToolRegistry } from '../../lib/tools/registry.js';
+
+/**
+ * @typedef {{prompt: string, tools_off: string[], model: string, docker_profile: ?string, root: string}} Values
+ * @typedef {{name: string, description: string}} Option
+ * @typedef {{name: string, label: string, description: string}} ToolOption
+ * @typedef {{models: Option[], profiles: Option[], tools: ToolOption[]}} Options
+ */
+
+export const FIELDS = /** @type {const} */ (['prompt', 'tools_off', 'model', 'docker_profile', 'root']);
+
+export class SettingsCatalog {
+    /**
+     * @param {{load?: () => Record<string, any>, root?: ?string}} [opts]
+     *   load — настройки (loadConfig); root — рабочий каталог по умолчанию (LOCAI_TOOLS_ROOT при запуске окна)
+     */
+    constructor({ load = loadConfig, root = null } = {}) {
+        this._load = load;
+        this._root = root;
+    }
+
+    /**
+     * Настройки по умолчанию и из чего выбирать (файлы читаются заново: их правят руками)
+     * @returns {{defaults: Values, options: Options}}
+     */
+    info() {
+        const config = this._load();
+        const registry = new ModelRegistry(config.llm_file, config.config_file);
+        const models = Object.entries(registry.all()).map(([name, m]) => ({ name, description: String(m.description ?? '') }));
+
+        const docker = readJson(config.docker_file);
+        const profiles = docker?.profiles && typeof docker.profiles === 'object'
+            ? Object.entries(docker.profiles).map(([name, p]) => ({ name, description: String(p?.description ?? '') }))
+            : [];
+        const defaultProfile = profiles.length === 0
+            ? null
+            : (typeof docker?.default_profile === 'string' ? docker.default_profile : profiles[0].name);
+
+        const tools = new ToolRegistry(config.tools_file, config.allowed_commands).all()
+            .filter(ToolRegistry.isEnabled)
+            .map((t) => ({ name: t.name, label: String(t.label ?? t.name), description: String(t.description ?? '') }));
+
+        return {
+            defaults: {
+                prompt: DEFAULT_PROMPT,
+                tools_off: [],
+                model: registry.selected(),
+                docker_profile: defaultProfile,
+                root: this._root ?? config.tools_root ?? process.cwd(),
+            },
+            options: { models, profiles, tools },
+        };
+    }
+
+    /**
+     * Действующие значения: свои поверх настроек по умолчанию
+     * @param {Record<string, any>} stored
+     * @returns {Values}
+     */
+    effective(stored) {
+        const { defaults } = this.info();
+        /** @type {Record<string, any>} */
+        const out = { ...defaults };
+        for (const f of FIELDS) {
+            if (stored && Object.hasOwn(stored, f)) out[f] = stored[f];
+        }
+        return /** @type {Values} */ (out);
+    }
+
+    /**
+     * Проверить значения из окна и оставить только отличия от настроек по умолчанию
+     * @param {Record<string, any>} values
+     * @returns {Record<string, any>}
+     */
+    clean(values) {
+        const { defaults, options } = this.info();
+        /** @type {Record<string, any>} */
+        const out = {};
+
+        const prompt = typeof values.prompt === 'string' ? values.prompt.replace(/\r\n/g, '\n').trim() : '';
+        if (prompt !== '' && prompt !== defaults.prompt) out.prompt = prompt;
+
+        if (!Array.isArray(values.tools_off)) throw new Error('Инструменты: ожидается список');
+        const known = new Set(options.tools.map((t) => t.name));
+        const off = [...new Set(values.tools_off.map(String))];
+        const unknown = off.filter((n) => !known.has(n));
+        if (unknown.length > 0) throw new Error(`Нет инструментов: ${unknown.join(', ')}`);
+        if (off.length > 0) out.tools_off = off.sort();
+
+        const model = String(values.model ?? '');
+        if (!options.models.some((m) => m.name === model)) throw new Error(`Нет модели «${model}» в llm.json`);
+        if (model !== defaults.model) out.model = model;
+
+        if (options.profiles.length > 0) {
+            const profile = String(values.docker_profile ?? '');
+            if (!options.profiles.some((p) => p.name === profile)) throw new Error(`Нет профиля «${profile}» в docker.json`);
+            if (profile !== defaults.docker_profile) out.docker_profile = profile;
+        }
+
+        const root = typeof values.root === 'string' ? values.root.trim() : '';
+        if (root !== '' && root !== defaults.root) {
+            if (!path.isAbsolute(root)) throw new Error('Рабочий каталог: нужен полный путь (от /)');
+            let isDir = false;
+            try {
+                isDir = fs.statSync(root).isDirectory();
+            } catch {
+                isDir = false;
+            }
+            if (!isDir) throw new Error(`Рабочий каталог не найден: ${root}`);
+            out.root = root;
+        }
+        return out;
+    }
+}
+
+/** @param {string} file */
+function readJson(file) {
+    try {
+        return JSON.parse(fs.readFileSync(file, 'utf8'));
+    } catch {
+        return null;
+    }
+}

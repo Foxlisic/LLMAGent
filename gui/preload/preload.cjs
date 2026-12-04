@@ -33,23 +33,39 @@ contextBridge.exposeInMainWorld('api', {
     onDone: (callback) => subscribe('chat:done', callback),
   },
 
-  // Боковая панель: папки и чаты. Любое изменение (и из другого окна) — событие onChanged → заново tree()
+  // Боковая панель: проекты, папки (внутри проекта), чаты. Любое изменение (и из другого окна) — событие
+  // onChanged → заново tree()
   chats: {
     tree: () => ipcRenderer.invoke('chats:tree'),
-    create: (folderId = null) => ipcRenderer.invoke('chats:create', folderId),
+    create: (projectId = null, folderId = null) => ipcRenderer.invoke('chats:create', projectId, folderId),
     rename: (id, title) => ipcRenderer.invoke('chats:rename', id, title),
     archive: (id, archived) => ipcRenderer.invoke('chats:archive', id, archived),
-    move: (id, folderId) => ipcRenderer.invoke('chats:move', id, folderId),
+    move: (id, projectId, folderId = null) => ipcRenderer.invoke('chats:move', id, projectId, folderId),
     remove: (id) => ipcRenderer.invoke('chats:delete', id),
     onChanged: (callback) => subscribe('chats:changed', callback),
   },
 
+  projects: {
+    create: (title) => ipcRenderer.invoke('projects:create', title),
+    rename: (id, title) => ipcRenderer.invoke('projects:rename', id, title),
+    archive: (id, archived) => ipcRenderer.invoke('projects:archive', id, archived),
+    collapse: (id, collapsed) => ipcRenderer.invoke('projects:collapse', id, collapsed),
+    remove: (id) => ipcRenderer.invoke('projects:delete', id),
+  },
+
   folders: {
-    create: (title) => ipcRenderer.invoke('folders:create', title),
+    create: (projectId, title) => ipcRenderer.invoke('folders:create', projectId, title),
     rename: (id, title) => ipcRenderer.invoke('folders:rename', id, title),
     archive: (id, archived) => ipcRenderer.invoke('folders:archive', id, archived),
     collapse: (id, collapsed) => ipcRenderer.invoke('folders:collapse', id, collapsed),
     remove: (id) => ipcRenderer.invoke('folders:delete', id),
+  },
+
+  // Свойства: kind — 'project' | 'folder' | 'chat'
+  settings: {
+    get: (kind, id) => ipcRenderer.invoke('settings:get', kind, id),
+    save: (kind, id, values) => ipcRenderer.invoke('settings:save', kind, id, values),
+    pickDir: (current) => ipcRenderer.invoke('settings:pick-dir', current),
   },
 });
 

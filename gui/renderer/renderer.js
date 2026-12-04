@@ -64,9 +64,9 @@ let streamingId = null;         // id ответа открытого чата, 
 
 // Сырой Markdown ответов, которые сейчас приходят потоком: messageId -> текст.
 // Перерисовка Markdown — не чаще раза в renderIntervalMs (gui_markdown_ms в storage/config.json, по умолчанию
-// 333 мс ≈ 3 раза в секунду), а не на каждый кусок: бережём CPU. 0 — на каждый кусок.
+// 200 мс = 5 раз в секунду), а не на каждый кусок: бережём CPU. 0 — на каждый кусок.
 // Размышления и шаги агента дописываются сразу (это просто текст / карточки).
-let renderIntervalMs = 333;
+let renderIntervalMs = 200;
 const rawText = new Map();
 const dirty = new Set();
 let renderTimer = null;
@@ -317,6 +317,7 @@ async function openChat(chatId) {
   }
   if (seq !== openSeq) return; // пока ждали, открыли другой чат
 
+  showChatView();
   currentChatId = chatId;
   try {
     localStorage.setItem(CURRENT_KEY, String(chatId));
@@ -340,14 +341,46 @@ async function openChat(chatId) {
 }
 
 // Хлебные крошки: «Папка / Чат» (в общей области — только чат); щелчок по названию — меню чата
+// «Проект / Папка / Чат»; щелчок по проекту или папке — их свойства
 function updateHeader() {
   const chat = findChat(currentChatId);
-  const folder = chat?.folder_id != null ? findFolder(chat.folder_id) : null;
+  const project = findProject(chat?.project_id ?? null);
+  const folder = findFolder(chat?.folder_id ?? null);
   document.getElementById('crumb-title').textContent = chat?.title ?? '';
-  document.getElementById('crumb-folder').textContent = folder?.title ?? '';
-  document.getElementById('crumb-folder').hidden = !folder;
-  document.getElementById('crumb-sep').hidden = !folder;
+  for (const [id, sep, item] of [['crumb-project', 'crumb-sep-project', project], ['crumb-folder', 'crumb-sep', folder]]) {
+    document.getElementById(id).textContent = item?.title ?? '';
+    document.getElementById(id).hidden = !item;
+    document.getElementById(sep).hidden = !item;
+  }
+  updateModelName();
 }
+
+// Кнопка «Модель» под полем ввода: модель открытого чата (из его свойств); щелчок — свойства чата
+let modelSeq = 0;
+
+async function updateModelName() {
+  const seq = ++modelSeq;
+  const label = document.getElementById('model-name');
+  if (currentChatId === null) return;
+  try {
+    const s = await window.api.settings.get('chat', currentChatId);
+    if (seq === modelSeq) label.textContent = s.values.model;
+  } catch {
+    if (seq === modelSeq) label.textContent = 'Модель';
+  }
+}
+
+document.getElementById('btn-model').addEventListener('click', () => {
+  if (currentChatId !== null) openSettings('chat', currentChatId);
+});
+document.getElementById('crumb-project').addEventListener('click', () => {
+  const chat = findChat(currentChatId);
+  if (chat?.project_id != null) openSettings('project', chat.project_id);
+});
+document.getElementById('crumb-folder').addEventListener('click', () => {
+  const chat = findChat(currentChatId);
+  if (chat?.folder_id != null) openSettings('folder', chat.folder_id);
+});
 
 document.getElementById('crumb-chat').addEventListener('click', (e) => {
   e.stopPropagation();

@@ -57,10 +57,36 @@ const MIGRATIONS = [
   ALTER TABLE chats ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
   CREATE INDEX idx_chats_folder ON chats(folder_id);
   `,
+  // v4: проекты. Папки — только внутри проекта (один уровень), чат — в общей области, в корне проекта или в
+  // папке. У проекта, папки и чата — свойства (settings, JSON: только отличия от настроек по умолчанию).
+  // Прежние папки (v3, верхний уровень) становятся проектами, их чаты — в корне этих проектов.
+  `
+  CREATE TABLE projects (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    title       TEXT    NOT NULL,
+    archived    INTEGER NOT NULL DEFAULT 0,
+    collapsed   INTEGER NOT NULL DEFAULT 0,
+    settings    TEXT    NOT NULL DEFAULT '{}',
+    created_at  INTEGER NOT NULL,
+    updated_at  INTEGER NOT NULL
+  );
+  INSERT INTO projects (id, title, archived, collapsed, created_at, updated_at)
+    SELECT id, title, archived, collapsed, created_at, updated_at FROM folders;
+
+  ALTER TABLE chats ADD COLUMN project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL;
+  ALTER TABLE chats ADD COLUMN settings TEXT NOT NULL DEFAULT '{}';
+  UPDATE chats SET project_id = folder_id, folder_id = NULL WHERE folder_id IS NOT NULL;
+  DELETE FROM folders;
+  ALTER TABLE folders ADD COLUMN project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE;
+  ALTER TABLE folders ADD COLUMN settings TEXT NOT NULL DEFAULT '{}';
+  CREATE INDEX idx_chats_project ON chats(project_id);
+  CREATE INDEX idx_folders_project ON folders(project_id);
+  `,
 ];
 
 export const DEFAULT_CHAT_TITLE = 'Новый чат';
 export const DEFAULT_FOLDER_TITLE = 'Новая папка';
+export const DEFAULT_PROJECT_TITLE = 'Новый проект';
 const TITLE_MAX = 200;
 
 const DEFAULT_SETTINGS = {
@@ -74,10 +100,12 @@ const DEFAULT_SETTINGS = {
  * @typedef {{id: number, chat_id: number, role: string, content: string, reasoning: string, status: string,
  *   error: ?string, model: ?string, created_at: number, steps: object[], stats: ?object}} MessageRow
  *   steps и stats в БД — JSON, наружу отдаются разобранными
- * @typedef {{id: number, title: string, folder_id: ?number, archived: boolean, created_at: number,
- *   updated_at: number}} ChatRow
- * @typedef {{id: number, title: string, archived: boolean, collapsed: boolean, created_at: number,
- *   updated_at: number}} FolderRow
+ * @typedef {Record<string, any>} Settings свойства (только отличия от настроек по умолчанию), см. settings.js
+ * @typedef {{id: number, title: string, project_id: ?number, folder_id: ?number, archived: boolean,
+ *   settings: Settings, created_at: number, updated_at: number}} ChatRow
+ * @typedef {{id: number, title: string, archived: boolean, collapsed: boolean, settings: Settings,
+ *   created_at: number, updated_at: number}} ProjectRow
+ * @typedef {ProjectRow & {project_id: number}} FolderRow
  */
 export class Store {
   /** @param {string} file */
@@ -126,17 +154,27 @@ export class Store {
     this.q = {
       getChat:       db.prepare('SELECT * FROM chats WHERE id = ?'),
       listChats:     db.prepare('SELECT * FROM chats ORDER BY updated_at DESC, id DESC'),
-      addChat:       db.prepare('INSERT INTO chats (title, folder_id, created_at, updated_at) VALUES (?, ?, ?, ?)'),
+      addChat:       db.prepare('INSERT INTO chats (title, project_id, folder_id, settings, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'),
       renameChat:    db.prepare('UPDATE chats SET title = ? WHERE id = ?'),
       archiveChat:   db.prepare('UPDATE chats SET archived = ? WHERE id = ?'),
-      moveChat:      db.prepare('UPDATE chats SET folder_id = ? WHERE id = ?'),
+      moveChat:      db.prepare('UPDATE chats SET project_id = ?, folder_id = ? WHERE id = ?'),
+      chatSettings:  db.prepare('UPDATE chats SET settings = ? WHERE id = ?'),
       deleteChat:    db.prepare('DELETE FROM chats WHERE id = ?'),
+      getProject:    db.prepare('SELECT * FROM projects WHERE id = ?'),
+      listProjects:  db.prepare('SELECT * FROM projects ORDER BY created_at DESC, id DESC'),
+      addProject:    db.prepare('INSERT INTO projects (title, settings, created_at, updated_at) VALUES (?, ?, ?, ?)'),
+      renameProject: db.prepare('UPDATE projects SET title = ?, updated_at = ? WHERE id = ?'),
+      archiveProject: db.prepare('UPDATE projects SET archived = ?, updated_at = ? WHERE id = ?'),
+      collapseProject: db.prepare('UPDATE projects SET collapsed = ? WHERE id = ?'),
+      projectSettings: db.prepare('UPDATE projects SET settings = ?, updated_at = ? WHERE id = ?'),
+      deleteProject: db.prepare('DELETE FROM projects WHERE id = ?'),
       getFolder:     db.prepare('SELECT * FROM folders WHERE id = ?'),
       listFolders:   db.prepare('SELECT * FROM folders ORDER BY created_at DESC, id DESC'),
-      addFolder:     db.prepare('INSERT INTO folders (title, created_at, updated_at) VALUES (?, ?, ?)'),
+      addFolder:     db.prepare('INSERT INTO folders (project_id, title, settings, created_at, updated_at) VALUES (?, ?, ?, ?, ?)'),
       renameFolder:  db.prepare('UPDATE folders SET title = ?, updated_at = ? WHERE id = ?'),
       archiveFolder: db.prepare('UPDATE folders SET archived = ?, updated_at = ? WHERE id = ?'),
       collapseFolder: db.prepare('UPDATE folders SET collapsed = ? WHERE id = ?'),
+      folderSettings: db.prepare('UPDATE folders SET settings = ?, updated_at = ? WHERE id = ?'),
       deleteFolder:  db.prepare('DELETE FROM folders WHERE id = ?'),
       countMessages: db.prepare('SELECT COUNT(*) AS n FROM messages WHERE chat_id = ?'),
       touchChat:     db.prepare('UPDATE chats SET updated_at = ? WHERE id = ?'),
@@ -164,6 +202,7 @@ export class Store {
   }
 
   // ---------- Чаты ----------
+  // Чат — в общей области (project_id NULL), в корне проекта или в папке проекта (folder_id → project_id папки).
 
   /**
    * @param {number} id
@@ -183,13 +222,14 @@ export class Store {
   }
 
   /**
-   * @param {{title?: string, folderId?: ?number}} [opts]
+   * @param {{title?: string, projectId?: ?number, folderId?: ?number, settings?: Settings}} [opts]
    * @returns {ChatRow}
    */
-  createChat({ title = DEFAULT_CHAT_TITLE, folderId = null } = {}) {
-    if (folderId !== null) this.requireFolder(folderId);
+  createChat({ title = DEFAULT_CHAT_TITLE, projectId = null, folderId = null, settings = {} } = {}) {
+    const place = this.place(projectId, folderId);
     const now = Date.now();
-    const { lastInsertRowid } = this.q.addChat.run(cleanTitle(title), folderId, now, now);
+    const { lastInsertRowid } = this.q.addChat.run(cleanTitle(title), place.projectId, place.folderId,
+      JSON.stringify(settings), now, now);
     return /** @type {ChatRow} */ (this.getChat(Number(lastInsertRowid)));
   }
 
@@ -209,21 +249,34 @@ export class Store {
   archiveChat(id, archived) {
     const chat = this.requireChat(id);
     this.q.archiveChat.run(archived ? 1 : 0, id);
-    // вернули из архива, а папка в архиве — чат в общую область, иначе его не видно
-    if (!archived && chat.folder_id !== null && this.getFolder(chat.folder_id)?.archived) {
-      this.q.moveChat.run(null, id);
+    if (archived) return;
+    // вернули из архива, а проект или папка в архиве — чат туда, где его видно
+    if (chat.project_id !== null && this.getProject(chat.project_id)?.archived) {
+      this.q.moveChat.run(null, null, id);
+    } else if (chat.folder_id !== null && this.getFolder(chat.folder_id)?.archived) {
+      this.q.moveChat.run(chat.project_id, null, id);
     }
   }
 
   /**
-   * В папку или в общую область (null)
+   * Перенести: в общую область (оба null), в корень проекта или в папку (проект берётся у папки)
    * @param {number} id
-   * @param {?number} folderId
+   * @param {?number} projectId
+   * @param {?number} [folderId]
    */
-  moveChat(id, folderId) {
+  moveChat(id, projectId, folderId = null) {
     this.requireChat(id);
-    if (folderId !== null) this.requireFolder(folderId);
-    this.q.moveChat.run(folderId, id);
+    const place = this.place(projectId, folderId);
+    this.q.moveChat.run(place.projectId, place.folderId, id);
+  }
+
+  /**
+   * @param {number} id
+   * @param {Settings} settings
+   */
+  setChatSettings(id, settings) {
+    this.requireChat(id);
+    this.q.chatSettings.run(JSON.stringify(settings), id);
   }
 
   /** Чат и его сообщения @param {number} id */
@@ -237,7 +290,92 @@ export class Store {
     return Number(this.q.countMessages.get(id)?.n ?? 0);
   }
 
-  // ---------- Папки ----------
+  /**
+   * Куда положить чат: папка задаёт проект; проект без папки — корень проекта
+   * @param {?number} projectId
+   * @param {?number} folderId
+   */
+  place(projectId, folderId) {
+    if (folderId !== null && folderId !== undefined) {
+      return { projectId: this.requireFolder(folderId).project_id, folderId };
+    }
+    if (projectId !== null && projectId !== undefined) {
+      this.requireProject(projectId);
+      return { projectId, folderId: null };
+    }
+    return { projectId: null, folderId: null };
+  }
+
+  // ---------- Проекты ----------
+
+  /**
+   * @param {number} id
+   * @returns {?ProjectRow}
+   */
+  getProject(id) {
+    const row = this.q.getProject.get(id);
+    return row ? groupRow(row) : null;
+  }
+
+  /**
+   * Новые сверху
+   * @returns {ProjectRow[]}
+   */
+  listProjects() {
+    return this.q.listProjects.all().map(groupRow);
+  }
+
+  /** @param {{title?: unknown, settings?: Settings}} [opts] */
+  createProject({ title = DEFAULT_PROJECT_TITLE, settings = {} } = {}) {
+    const now = Date.now();
+    const { lastInsertRowid } = this.q.addProject.run(cleanTitle(title), JSON.stringify(settings), now, now);
+    return /** @type {ProjectRow} */ (this.getProject(Number(lastInsertRowid)));
+  }
+
+  /**
+   * @param {number} id
+   * @param {unknown} title
+   */
+  renameProject(id, title) {
+    this.requireProject(id);
+    this.q.renameProject.run(cleanTitle(title), Date.now(), id);
+  }
+
+  /**
+   * Проект в архив — со всем содержимым (папки и чаты не меняются: вернули проект — вернулись и они)
+   * @param {number} id
+   * @param {boolean} archived
+   */
+  archiveProject(id, archived) {
+    this.requireProject(id);
+    this.q.archiveProject.run(archived ? 1 : 0, Date.now(), id);
+  }
+
+  /**
+   * @param {number} id
+   * @param {boolean} collapsed
+   */
+  collapseProject(id, collapsed) {
+    this.requireProject(id);
+    this.q.collapseProject.run(collapsed ? 1 : 0, id);
+  }
+
+  /**
+   * @param {number} id
+   * @param {Settings} settings
+   */
+  setProjectSettings(id, settings) {
+    this.requireProject(id);
+    this.q.projectSettings.run(JSON.stringify(settings), Date.now(), id);
+  }
+
+  /** Проект и его папки — удалить; чаты — в общую область (ON DELETE CASCADE / SET NULL) @param {number} id */
+  deleteProject(id) {
+    this.requireProject(id);
+    this.q.deleteProject.run(id);
+  }
+
+  // ---------- Папки (один уровень, только внутри проекта) ----------
 
   /**
    * @param {number} id
@@ -256,10 +394,11 @@ export class Store {
     return this.q.listFolders.all().map(folderRow);
   }
 
-  /** @param {unknown} [title] */
-  createFolder(title = DEFAULT_FOLDER_TITLE) {
+  /** @param {{projectId: number, title?: unknown, settings?: Settings}} opts */
+  createFolder({ projectId, title = DEFAULT_FOLDER_TITLE, settings = {} }) {
+    this.requireProject(projectId);
     const now = Date.now();
-    const { lastInsertRowid } = this.q.addFolder.run(cleanTitle(title), now, now);
+    const { lastInsertRowid } = this.q.addFolder.run(projectId, cleanTitle(title), JSON.stringify(settings), now, now);
     return /** @type {FolderRow} */ (this.getFolder(Number(lastInsertRowid)));
   }
 
@@ -278,7 +417,10 @@ export class Store {
    * @param {boolean} archived
    */
   archiveFolder(id, archived) {
-    this.requireFolder(id);
+    const folder = this.requireFolder(id);
+    if (!archived && this.getProject(folder.project_id)?.archived) {
+      throw new Error('Проект папки в архиве — сначала верните проект');
+    }
     this.q.archiveFolder.run(archived ? 1 : 0, Date.now(), id);
   }
 
@@ -291,7 +433,16 @@ export class Store {
     this.q.collapseFolder.run(collapsed ? 1 : 0, id);
   }
 
-  /** Папку — удалить, её чаты — в общую область (ON DELETE SET NULL) @param {number} id */
+  /**
+   * @param {number} id
+   * @param {Settings} settings
+   */
+  setFolderSettings(id, settings) {
+    this.requireFolder(id);
+    this.q.folderSettings.run(JSON.stringify(settings), Date.now(), id);
+  }
+
+  /** Папку — удалить, её чаты — в корень того же проекта (folder_id = NULL) @param {number} id */
   deleteFolder(id) {
     this.requireFolder(id);
     this.q.deleteFolder.run(id);
@@ -309,6 +460,13 @@ export class Store {
     const folder = this.getFolder(id);
     if (folder === null) throw new Error(`Нет папки №${id}`);
     return folder;
+  }
+
+  /** @param {number} id */
+  requireProject(id) {
+    const project = this.getProject(id);
+    if (project === null) throw new Error(`Нет проекта №${id}`);
+    return project;
   }
 
   // ---------- Сообщения ----------
@@ -408,10 +566,20 @@ export function cleanTitle(title) {
 
 /** @param {Record<string, any>} row */
 function chatRow(row) {
-  return /** @type {ChatRow} */ ({ ...row, folder_id: row.folder_id ?? null, archived: Boolean(row.archived) });
+  return /** @type {ChatRow} */ ({
+    ...row, project_id: row.project_id ?? null, folder_id: row.folder_id ?? null, archived: Boolean(row.archived),
+    settings: parse(row.settings, {}),
+  });
+}
+
+/** @param {Record<string, any>} row */
+function groupRow(row) {
+  return /** @type {ProjectRow} */ ({
+    ...row, archived: Boolean(row.archived), collapsed: Boolean(row.collapsed), settings: parse(row.settings, {}),
+  });
 }
 
 /** @param {Record<string, any>} row */
 function folderRow(row) {
-  return /** @type {FolderRow} */ ({ ...row, archived: Boolean(row.archived), collapsed: Boolean(row.collapsed) });
+  return /** @type {FolderRow} */ (groupRow(row));
 }

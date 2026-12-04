@@ -55,7 +55,7 @@ export const SETTINGS = {
     pandoc_timeout: { type: 'integer', default: 60, min: 1, help: 'секунд на один файл' },
     pandoc_max_files: { type: 'integer', default: 10, min: 1, help: 'файлов за один вызов' },
 
-    gui_markdown_ms: { type: 'integer', default: 333, min: 0, help: 'окно: перерисовка Markdown ответа не чаще раза в столько мс (333 ≈ 3 раза в секунду; меньше — живее, но больше CPU; 0 — на каждый кусок). Читается при открытии окна' },
+    gui_markdown_ms: { type: 'integer', default: 200, min: 0, help: 'окно: перерисовка Markdown ответа не чаще раза в столько мс (200 = 5 раз в секунду; меньше — живее, но больше CPU; 0 — на каждый кусок). Читается при открытии окна' },
 };
 
 /** Поля config.json, которые не настройки агента: выбранная модель (ModelRegistry) */

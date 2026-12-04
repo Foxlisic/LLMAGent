@@ -49,12 +49,15 @@ function setup(t, { db = null, sandboxDir = null } = {}) {
         events.push([channel, payload]);
         if (channel === 'chat:done') waiters.get(payload.messageId)?.();
     };
-    const settings = () => ({
-        ...loadConfig({ env: {} }),
-        base_url: llm.url, model: 'mock', proxy: null, api_key: null, stream: true, options: {}, headers: {},
-        sandbox_dir: sandboxDir ?? path.join(dir, 'sandboxes'), memory_max_bytes: 0,
+    const load = () => ({
+        ...loadConfig({ env: {} }), sandbox_dir: sandboxDir ?? path.join(dir, 'sandboxes'), memory_max_bytes: 0,
     });
-    const chat = new ChatService(store, emit, { settings, root });
+    /** модель из свойств чата — в llm (имя), запросы — в имитацию */
+    const apply = (config, name) => ({
+        ...config, llm: name,
+        base_url: llm.url, model: 'mock', proxy: null, api_key: null, stream: true, options: {}, headers: {},
+    });
+    const chat = new ChatService(store, emit, { load, apply, root });
     const done = (id) => new Promise((resolve) => {
         if (events.some(([c, p]) => c === 'chat:done' && p.messageId === id)) resolve(undefined);
         else waiters.set(id, () => resolve(undefined));
@@ -223,39 +226,167 @@ test('песочница: заметка [sandbox] в шагах; при вых�
     assert.deepEqual(d.containers(), {}, 'песочница сеанса остановлена при выходе');
 });
 
-test('чаты: создать, переименовать, архив, папки, перенос; удаление папки — чаты в общую область', (t) => {
+test('проекты, папки, чаты: создать, переименовать, архив, перенос; удаление папки и проекта', (t) => {
     const { chat, store, events } = setup(t);
     const changed = () => events.filter(([c]) => c === 'chats:changed').length;
     const a = chat.createChat();
-    const folder = chat.createFolder();
-    assert.equal(folder.title, 'Новая папка');
-    const b = chat.createChat(folder.id);
-    assert.equal(changed(), 3);
+    const project = chat.createProject();
+    assert.equal(project.title, 'Новый проект');
+    const folder = chat.createFolder(project.id);
+    assert.deepEqual([folder.title, folder.project_id], ['Новая папка', project.id]);
+    const b = chat.createChat(null, folder.id);
+    assert.deepEqual([b.project_id, b.folder_id], [project.id, folder.id], 'проект берётся у папки');
+    const c = chat.createChat(project.id);
+    assert.deepEqual([c.project_id, c.folder_id], [project.id, null], 'чат в проекте без папки');
+    assert.equal(changed(), 5);
     chat.renameChat(a.id, '  Мой\n чат ');
     assert.equal(store.getChat(a.id)?.title, 'Мой чат');
     assert.throws(() => chat.renameChat(a.id, '  '), /Пустое название/);
-    assert.throws(() => chat.createChat(999), /Нет папки №999/);
-    chat.renameFolder(folder.id, 'Работа');
-    chat.moveChat(a.id, folder.id);
-    assert.deepEqual(store.listChats().filter((c) => c.folder_id === folder.id).map((c) => c.id).sort(), [a.id, b.id].sort());
+    assert.throws(() => chat.createChat(null, 999), /Нет папки №999/);
+    assert.throws(() => chat.createFolder(999), /Нет проекта №999/);
+    chat.renameProject(project.id, 'LocAI');
+    chat.renameFolder(folder.id, 'GUI');
+    chat.moveChat(a.id, null, folder.id);
+    assert.deepEqual([store.getChat(a.id)?.project_id, store.getChat(a.id)?.folder_id], [project.id, folder.id]);
+    chat.moveChat(a.id, project.id);
+    assert.deepEqual([store.getChat(a.id)?.project_id, store.getChat(a.id)?.folder_id], [project.id, null]);
     chat.moveChat(b.id, null);
-    assert.equal(store.getChat(b.id)?.folder_id, null);
+    assert.deepEqual([store.getChat(b.id)?.project_id, store.getChat(b.id)?.folder_id], [null, null]);
 
-    chat.archiveChat(a.id, true);
+    // архив: папка; вернули чат, а папка в архиве — в корень проекта; проект в архиве — в общую область
+    chat.moveChat(b.id, null, folder.id);
+    chat.archiveChat(b.id, true);
     chat.archiveFolder(folder.id, true);
-    let tree = chat.tree();
-    assert.deepEqual([tree.folders[0].title, tree.folders[0].archived], ['Работа', true]);
-    chat.archiveChat(a.id, false); // папка в архиве — чат возвращается в общую область
-    assert.deepEqual([store.getChat(a.id)?.archived, store.getChat(a.id)?.folder_id], [false, null]);
+    chat.archiveChat(b.id, false);
+    assert.deepEqual([store.getChat(b.id)?.project_id, store.getChat(b.id)?.folder_id], [project.id, null]);
+    chat.archiveChat(c.id, true);
+    chat.archiveProject(project.id, true);
+    assert.throws(() => chat.archiveFolder(folder.id, false), /сначала верните проект/);
+    chat.archiveChat(c.id, false);
+    assert.deepEqual([store.getChat(c.id)?.project_id, store.getChat(c.id)?.archived], [null, false]);
+    chat.archiveProject(project.id, false);
+    chat.archiveFolder(folder.id, false);
 
-    chat.moveChat(a.id, folder.id);
+    chat.collapseProject(project.id, true);
     chat.collapseFolder(folder.id, true);
-    assert.equal(store.getFolder(folder.id)?.collapsed, true);
+    assert.deepEqual([store.getProject(project.id)?.collapsed, store.getFolder(folder.id)?.collapsed], [true, true]);
+
+    // удалили папку — чаты в корень проекта; удалили проект — папки с ним, чаты в общую область
+    chat.moveChat(b.id, null, folder.id);
     chat.deleteFolder(folder.id);
-    tree = chat.tree();
-    assert.deepEqual(tree.folders, []);
-    assert.equal(store.getChat(a.id)?.folder_id, null, 'чат из удалённой папки — в общей области');
+    assert.deepEqual([store.getChat(b.id)?.project_id, store.getChat(b.id)?.folder_id], [project.id, null]);
+    const f2 = chat.createFolder(project.id);
+    chat.moveChat(b.id, null, f2.id);
+    chat.deleteProject(project.id);
+    const tree = chat.tree();
+    assert.deepEqual([tree.projects, tree.folders], [[], []]);
+    assert.deepEqual([store.getChat(b.id)?.project_id, store.getChat(b.id)?.folder_id], [null, null]);
+    assert.equal(store.getChat(a.id)?.project_id, null);
     assert.deepEqual(tree.busy, []);
+});
+
+test('свойства: наследование при создании (проект → папка → чат), изменения родителя детей не меняют', async (t) => {
+    const { chat, store, root } = setup(t);
+    const project = chat.createProject();
+    let s = chat.settings('project', project.id);
+    assert.equal(s.values.prompt, 'Ты полезный ассистент. Отвечай на русском, по делу.');
+    assert.deepEqual([s.values.tools_off, s.values.root, s.own], [[], root, []]);
+    assert.ok(s.options.models.length > 0 && s.options.tools.some((x) => x.name === 'read_file' && x.label === 'Чтение файла'));
+    assert.equal(s.values.model, s.defaults.model);
+
+    const other = fs.mkdtempSync(path.join(path.dirname(root), 'other-'));
+    s = await chat.saveSettings('project', project.id,
+        { ...s.values, prompt: 'Ты ревьюер.', tools_off: ['list_dir', 'search'], root: other });
+    assert.deepEqual(s.own.sort(), ['prompt', 'root', 'tools_off']);
+    assert.deepEqual(store.getProject(project.id)?.settings, { prompt: 'Ты ревьюер.', tools_off: ['list_dir', 'search'], root: other });
+
+    const folder = chat.createFolder(project.id);
+    assert.deepEqual(store.getFolder(folder.id)?.settings, store.getProject(project.id)?.settings, 'папка — копия проекта');
+    await chat.saveSettings('folder', folder.id, { ...chat.settings('folder', folder.id).values, prompt: 'Ты тестировщик.' });
+    const inFolder = chat.createChat(null, folder.id);
+    const inProject = chat.createChat(project.id);
+    assert.equal(chat.settings('chat', inFolder.id).values.prompt, 'Ты тестировщик.', 'чат в папке — от папки');
+    assert.equal(chat.settings('chat', inProject.id).values.prompt, 'Ты ревьюер.', 'чат в корне проекта — от проекта');
+    assert.deepEqual(chat.settings('chat', chat.createChat().id).own, [], 'чат вне проектов — по умолчанию');
+
+    // изменили проект — уже созданные папка и чаты прежние
+    await chat.saveSettings('project', project.id, { ...chat.settings('project', project.id).values, prompt: 'Новый промпт.' });
+    assert.equal(chat.settings('folder', folder.id).values.prompt, 'Ты тестировщик.');
+    assert.equal(chat.settings('chat', inProject.id).values.prompt, 'Ты ревьюер.');
+    // вернули значения по умолчанию — свои стираются
+    const d = chat.settings('project', project.id).defaults;
+    assert.deepEqual((await chat.saveSettings('project', project.id, { ...d, prompt: '' })).own, []);
+
+    // проверки
+    const v = chat.settings('chat', inProject.id).values;
+    await assert.rejects(chat.saveSettings('chat', inProject.id, { ...v, model: 'nope' }), /Нет модели «nope»/);
+    await assert.rejects(chat.saveSettings('chat', inProject.id, { ...v, tools_off: ['nope'] }), /Нет инструментов: nope/);
+    await assert.rejects(chat.saveSettings('chat', inProject.id, { ...v, root: 'rel/dir' }), /полный путь/);
+    await assert.rejects(chat.saveSettings('chat', inProject.id, { ...v, root: path.join(other, 'nope') }), /не найден/);
+    await assert.rejects(chat.saveSettings('chat', inProject.id, { ...v, docker_profile: 'nope' }), /Нет профиля «nope»/);
+    assert.throws(() => chat.settings('chat', 999), /Нет чата №999/);
+});
+
+test('свойства чата в сеансе: промпт, выключенные инструменты, каталог, модель; смена — новый сеанс', async (t) => {
+    const { chat, store, done, root } = setup(t);
+    const other = fs.mkdtempSync(path.join(path.dirname(root), 'work-'));
+    fs.writeFileSync(path.join(other, 'only-here.txt'), 'x');
+    const c = chat.createChat();
+    const v = chat.settings('chat', c.id).values;
+    const model = chat.settings('chat', c.id).options.models.at(-1).name;
+    await chat.saveSettings('chat', c.id, { ...v, prompt: 'Ты краток.', tools_off: ['search'], root: other, model });
+
+    const from = llm.requests.length;
+    llm.push(call('c1', 'list_dir', {}), answer('ok'));
+    const { assistantMessage } = chat.send(c.id, 'что тут?');
+    await done(assistantMessage.id);
+    const [first] = chatRequests(from);
+    assert.match(first.messages[0].content, /^Ты краток\./);
+    const names = first.tools.map((x) => x.function.name);
+    assert.ok(names.includes('list_dir') && !names.includes('search'), 'search выключен');
+    assert.match(store.getMessage(assistantMessage.id)?.steps[0].result, /only-here\.txt/, 'рабочий каталог из свойств');
+    assert.equal(store.getMessage(assistantMessage.id)?.model, model);
+
+    // свойства сменили — следующий вопрос в новом сеансе (переписка из БД)
+    const session = await chat.sessions.get(c.id);
+    await chat.saveSettings('chat', c.id, { ...chat.settings('chat', c.id).values, prompt: 'Ты многословен.' });
+    assert.equal(chat.sessions.has(c.id), false);
+    const from2 = llm.requests.length;
+    llm.push(answer('ok2'));
+    await done(chat.send(c.id, 'ещё').assistantMessage.id);
+    const [second] = chatRequests(from2);
+    assert.match(second.messages[0].content, /^Ты многословен\./);
+    assert.deepEqual(second.messages.slice(1).map((m) => m.content), ['что тут?', 'ok', 'ещё']);
+    assert.notEqual(await chat.sessions.get(c.id), session);
+});
+
+test('БД v3 → v4: папки становятся проектами, их чаты — в корне проектов', (t) => {
+    const dir = tmpDir(t, 'locai-gui-db3-');
+    const file = path.join(dir, 'v3.db');
+    // схема v3 — как её оставил шаг 33
+    const db = new DatabaseSync(file);
+    db.exec(`PRAGMA foreign_keys = ON;
+        CREATE TABLE chats (id INTEGER PRIMARY KEY, title TEXT NOT NULL, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+        CREATE TABLE messages (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+          role TEXT NOT NULL, content TEXT NOT NULL DEFAULT '', reasoning TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'done',
+          error TEXT, model TEXT, created_at INTEGER NOT NULL, steps TEXT NOT NULL DEFAULT '[]', stats TEXT);
+        CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE folders (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, archived INTEGER NOT NULL DEFAULT 0,
+          collapsed INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+        ALTER TABLE chats ADD COLUMN folder_id INTEGER REFERENCES folders(id) ON DELETE SET NULL;
+        ALTER TABLE chats ADD COLUMN archived INTEGER NOT NULL DEFAULT 0;
+        INSERT INTO folders VALUES (5, 'Работа', 0, 1, 1, 1);
+        INSERT INTO chats VALUES (0, 'Тестовый чат', 1, 1, 5, 0), (1, 'Вне папок', 1, 1, NULL, 0);
+        PRAGMA user_version = 3;`);
+    db.close();
+    const store = new Store(file);
+    t.after(() => store.close());
+    assert.deepEqual(store.listProjects().map((p) => [p.id, p.title, p.collapsed, p.settings]), [[5, 'Работа', true, {}]]);
+    assert.deepEqual(store.listFolders(), []);
+    const chats = Object.fromEntries(store.listChats().map((c) => [c.id, [c.project_id, c.folder_id, c.settings]]));
+    assert.deepEqual(chats, { 0: [5, null, {}], 1: [null, null, {}] });
+    const p2 = store.createProject();
+    assert.ok(p2.id > 5);
 });
 
 test('чаты: разные чаты — свои сеансы и история; удаление чата останавливает ответ и стирает переписку', async (t) => {
@@ -302,7 +433,7 @@ test('чаты: написали в архивный — он возвращае
 
 test('uiSettings: gui_markdown_ms из config.json; config.json с ошибкой — по умолчанию', () => {
     assert.deepEqual(uiSettings(() => ({ gui: { markdown_ms: 100 } })), { markdown_ms: 100 });
-    assert.deepEqual(uiSettings(() => { throw new Error('битый JSON'); }), { markdown_ms: 333 });
+    assert.deepEqual(uiSettings(() => { throw new Error('битый JSON'); }), { markdown_ms: 200 });
 });
 
 test('restorable: только пары вопрос → непустой ответ, без исключённых и ошибочных', () => {

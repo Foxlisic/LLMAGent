@@ -27,6 +27,15 @@ test('корень: realpath, несуществующий — ошибка', (t
     assert.throws(() => new ToolRunner(registry, '/нет/такой/папки'), /Корень проекта не найден/);
 });
 
+test('disable: выключенные в сеансе инструменты модель не видит, вызов — ошибка; tool.json не меняется', async (t) => {
+    const { runner, registry, call } = setup(t);
+    runner.disable(['read_file']);
+    assert.ok(!runner.names().includes('read_file') && runner.names().includes('head_file'));
+    assert.ok(!runner.apiTools().some((x) => x.function.name === 'read_file'));
+    assert.match(await call('read_file', { path: 'src/a.txt' }), /^Ошибка: Инструмент «read_file» отключён/);
+    assert.ok(registry.names().includes('read_file'));
+});
+
 test('команда: путь от корня, необязательный параметр по умолчанию, целое', async (t) => {
     const { call } = setup(t);
     assert.equal(await call('read_file', { path: 'src/a.txt' }), 'один\nдва\nтри\nчетыре\n');

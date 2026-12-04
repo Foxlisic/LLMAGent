@@ -43,8 +43,18 @@ Node в песочнице, удаление PHP. Пока жили обе ве�
   `docker run` на вызов инструмента.
 - **B15. `npm run check` в песочнице упирается в лимиты** (подозрение: `node --test` запускает файлы
   параллельно по числу ядер хоста, а у песочницы 1 cpu, 1g, 128 pids). Если на настоящем Docker тесты медленные
-  или падают с 137 — `--test-concurrency` по числу CPU песочницы.
-- **B16** `spec/sandbox-golden.test.js` падает при запуске тестов **внутри песочницы** (корень проекта = `/tmp/workspace` = рабочая папка песочницы): нормализация `.replaceAll(ROOT, 'LOCAI')` (spec/sandbox-golden.test.js:52-57) подменяет `/tmp/workspace` в actual, эталон (`sandbox-run.out`, `sandbox-export.*`) остаётся с `/tmp/workspace` → diff. Артефакт окружения, не баг кода: на хосте тест зелёный. Вариант: нормализовать `ROOT` до сравнения и в эталоне, либо запускать тесты в песочнице в другой рабочей папке (не `/tmp/workspace`).
+  или падают с 137 — `--test-concurrency` по числу CPU песочницы. Проверено 2026-12-06: в песочнице (bridge)
+  `npm ci && node --test spec/sandbox-golden.test.js` прошёл за секунды, 137 не было — подозрение не подтвердилось.
+- **B16. `spec/sandbox-golden.test.js` падает при запуске тестов ВНУТРИ песочницы** (причина подтверждена
+  2026-12-06, это НЕ docker-in-docker): тест работает на подставном docker (`spec/helpers/fake-docker.js:19`
+  кладёт в PATH скрипт `exec node spec/fixtures/fake-docker.js "$@"`), настоящего docker в песочнице нет и он
+  не вызывается. Реальная причина — нормализация путей: `norm()` (spec/sandbox-golden.test.js:50-58) делает
+  `.replaceAll(ROOT, 'LOCAI')`, а в песочнице корень проекта = `/tmp/workspace` = рабочая папка, поэтому в
+  actual `/tmp/workspace` → `LOCAI`, эталон (`spec/golden/sandbox-run.json`, `sandbox-api.json`,
+  `tools-run.json`…) остаётся с `/tmp/workspace` → 7 различий (тексты «Копия проекта — в …»,
+  «Переносить можно только из …»). На хосте тест зелёный (150/151). Варианты: нормализовать `ROOT` и в эталоне
+  (хранить эталон с токеном вместо абсолютного пути), либо запускать тесты в песочнице не в `/tmp/workspace`
+  (копировать проект в другую папку), либо пропускать golden-тест, если `ROOT === process.cwd() && in container`.
 - **B17. Типы и линтер ослаблены**: `jsconfig.json` — `checkJs: true`, но `strict: false` (ошибки типов не блокируют), eslint нет, CI-конфига в репозитории нет (только `make check` локально). Если захочется надёжности при правках `base-agent.js`/`manager.js` — поднимать `strict` по частям (начать с `noImplicitAny`) + простой eslint-конфиг.
 
 ## Rejected

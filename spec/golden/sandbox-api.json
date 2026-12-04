@@ -1,0 +1,303 @@
+{
+  "api": [
+    {
+      "type": "function",
+      "function": {
+        "name": "search",
+        "description": "Поиск по файлам проекта (ripgrep). Возвращает строки вида файл:номер_строки:текст. Не больше 20 совпадений на файл; длинные строки укорачиваются.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "pattern": {
+              "type": "string",
+              "description": "Регулярное выражение (синтаксис Rust regex) или просто текст"
+            },
+            "path": {
+              "type": "string",
+              "description": "Папка или файл относительно корня проекта (по умолчанию: .)"
+            }
+          },
+          "required": [
+            "pattern"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "read_file",
+        "description": "Прочитать небольшой текстовый файл целиком. Большие файлы не открывает — для них используй поиск по файлу.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Путь к файлу относительно корня проекта"
+            }
+          },
+          "required": [
+            "path"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "head_file",
+        "description": "Первые N строк файла. Подходит для больших файлов, которые нельзя прочитать целиком.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "lines": {
+              "type": "integer",
+              "description": "Сколько строк показать (по умолчанию: 50)"
+            },
+            "path": {
+              "type": "string",
+              "description": "Путь к файлу относительно корня проекта"
+            }
+          },
+          "required": [
+            "path"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "tail_file",
+        "description": "Последние N строк файла. Подходит для больших файлов и логов.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "lines": {
+              "type": "integer",
+              "description": "Сколько строк показать (по умолчанию: 50)"
+            },
+            "path": {
+              "type": "string",
+              "description": "Путь к файлу относительно корня проекта"
+            }
+          },
+          "required": [
+            "path"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "count_lines",
+        "description": "Размер файла: число строк, слов и байт (wc). Помогает решить, читать файл целиком или частями.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Путь к файлу относительно корня проекта"
+            }
+          },
+          "required": [
+            "path"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "list_dir",
+        "description": "Содержимое папки: файлы и подпапки с размерами (ls).",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Папка относительно корня проекта (по умолчанию: .)"
+            }
+          },
+          "required": []
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "file_type",
+        "description": "Тип файла: текст, бинарный, кодировка и т.п. (file).",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Путь к файлу относительно корня проекта"
+            }
+          },
+          "required": [
+            "path"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "sandbox_start",
+        "description": "Запустить песочницу (Docker: PHP CLI, composer, sqlite, Node.js/npm) с копией проекта в /tmp/workspace — чтобы выполнять и проверять код. Одна песочница за раз; если уже запущена — вернёт её id. Сети: none, bridge (по умолчанию none).",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "php": {
+              "type": "string",
+              "description": "Версия PHP, например 8.3"
+            },
+            "network": {
+              "type": "string",
+              "description": "Сеть: none — без интернета; bridge — с интернетом (видно и сервисы хоста, слушающие 0.0.0.0; 127.0.0.1 внутри контейнера — это сам контейнер); по умолчанию none"
+            }
+          },
+          "required": []
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "sandbox_exec",
+        "description": "Выполнить shell-команду (sh -c) в песочнице, в папке /tmp/workspace. Можно всё: php, composer, sqlite3, node/npm, rg, создавать и править файлы (cat > file <<'EOF' ... EOF). Возвращает код выхода, stderr и stdout.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "string",
+              "description": "Команда для sh -c"
+            },
+            "id": {
+              "type": "string",
+              "description": "id песочницы; можно не указывать, если она одна"
+            },
+            "timeout": {
+              "type": "integer",
+              "description": "Секунд на команду (по умолчанию 120, максимум 600)"
+            }
+          },
+          "required": [
+            "command"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "sandbox_stop",
+        "description": "Остановить и удалить песочницу со всеми изменениями в ней.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "id песочницы; можно не указывать, если она одна"
+            }
+          },
+          "required": []
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "sandbox_put_file",
+        "description": "Записать файл в песочницу (создаёт папки). Удобнее, чем cat с heredoc, для кода и данных любого размера до 1 МБ.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Путь относительно /tmp/workspace (или абсолютный внутри контейнера)"
+            },
+            "content": {
+              "type": "string",
+              "description": "Содержимое файла целиком"
+            },
+            "id": {
+              "type": "string",
+              "description": "id песочницы; можно не указывать, если она одна"
+            }
+          },
+          "required": [
+            "path",
+            "content"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "sandbox_run",
+        "description": "Выполнить код одним вызовом: записать его в файл и запустить. Если песочница уже запущена — в ней, иначе во временной, которая сразу останавливается. Возвращает код выхода, stderr и stdout.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string",
+              "description": "Код целиком (для PHP — с <?php)"
+            },
+            "filename": {
+              "type": "string",
+              "description": "Имя файла (по умолчанию: run.php)"
+            },
+            "command": {
+              "type": "string",
+              "description": "Команда запуска (по умолчанию php <filename>)"
+            },
+            "php": {
+              "type": "string",
+              "description": "Версия PHP для временной песочницы"
+            },
+            "timeout": {
+              "type": "integer",
+              "description": "Секунд на выполнение (по умолчанию 120, максимум 600)"
+            }
+          },
+          "required": [
+            "code"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "sandbox_export",
+        "description": "Перенести файл или папку из песочницы в проект (на диск): только добавление новых и замена существующих файлов, ничего не удаляет. Используй после того, как изменения проверены в песочнице.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "Файл или папка в песочнице, относительно /tmp/workspace"
+            },
+            "dest": {
+              "type": "string",
+              "description": "Куда в проекте (относительно корня); по умолчанию тот же путь"
+            },
+            "id": {
+              "type": "string",
+              "description": "id песочницы; можно не указывать, если она одна"
+            }
+          },
+          "required": [
+            "path"
+          ]
+        }
+      }
+    }
+  ],
+  "hints": "Песочница (sandbox_*): Docker-контейнер с PHP CLI, composer, sqlite, Node.js (npm) и rg, где копия проекта лежит в /tmp/workspace. Там можно создавать и править файлы и выполнять любые команды — проект на диске от этого не меняется. Чтобы просто выполнить кусок кода — sandbox_run. Для работы в несколько шагов: sandbox_start, файлы — sandbox_put_file, команды — sandbox_exec, в конце sandbox_stop. Если сеть песочницы none, интернета нет: composer require/install, npm install/ci, curl, apt и т.п. не сработают — если команда упала из-за сети, сразу сообщи об этом пользователю, не ищи обходных путей. node_modules в песочницу не копируется: Node-проекту сначала нужен npm ci, а для него — сеть bridge. Напрямую файлы проекта не меняются: правь их в песочнице, проверяй, затем переноси в проект через sandbox_export (только добавление и замена файлов). Удалять файлы проекта нельзя — если что-то нужно удалить, перечисли эти файлы пользователю в ответе. Береги токены: файлы не переписывай целиком без нужды — точечные правки делай командами в песочнице (sed, php-скрипт, patch), копируй и переименовывай через cp/mv; sandbox_put_file — только для новых файлов или полной переделки. Готовые файлы переноси через sandbox_export, а не печатай их в ответе."
+}

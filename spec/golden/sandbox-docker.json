@@ -1,0 +1,602 @@
+[
+  {
+    "args": [
+      "version",
+      "--format",
+      "{{.Server.Version}}"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "ps",
+      "-aq",
+      "--filter",
+      "label=locai.sandbox=1"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "image",
+      "inspect",
+      "locai/php-sandbox:8.3"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "compose",
+      "-p",
+      "locai-sb-ID",
+      "-f",
+      "DOCK/sandboxes/ID/docker-compose.yml",
+      "up",
+      "-d",
+      "--pull",
+      "never"
+    ],
+    "stdin": null,
+    "compose": {
+      "name": "locai-sb-ID",
+      "services": {
+        "sandbox": {
+          "image": "locai/php-sandbox:8.3",
+          "container_name": "locai-sb-ID",
+          "init": true,
+          "command": [
+            "sleep",
+            "infinity"
+          ],
+          "working_dir": "/tmp/workspace",
+          "mem_limit": "1g",
+          "memswap_limit": "1g",
+          "cpus": 1,
+          "pids_limit": 128,
+          "cap_drop": [
+            "ALL"
+          ],
+          "security_opt": [
+            "no-new-privileges:true"
+          ],
+          "volumes": [
+            {
+              "type": "bind",
+              "source": "PROJ",
+              "target": "/project",
+              "read_only": true
+            }
+          ],
+          "labels": {
+            "locai.sandbox": "1",
+            "locai.id": "ID",
+            "locai.profile": "php",
+            "locai.php": "8.3",
+            "locai.network": "none",
+            "locai.project": "PROJ",
+            "locai.workspace": "/tmp/workspace",
+            "locai.owner": "PID",
+            "locai.started": "T"
+          },
+          "network_mode": "none"
+        }
+      }
+    }
+  },
+  {
+    "args": [
+      "exec",
+      "locai-sb-ID",
+      "sh",
+      "-c",
+      "mkdir -p '/tmp/workspace' && tar -C /project --exclude='.git' --exclude='node_modules' -cf - . | tar -C '/tmp/workspace' -xf -"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "inspect",
+      "locai-sb-ID"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "inspect",
+      "locai-sb-ID"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "inspect",
+      "locai-sb-ID"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "exec",
+      "-w",
+      "/tmp/workspace",
+      "locai-sb-ID",
+      "timeout",
+      "-k",
+      "2",
+      "120",
+      "sh",
+      "-c",
+      "cat src/a.php && echo err >&2 && exit 3"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "inspect",
+      "locai-sb-ID"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "exec",
+      "-i",
+      "-w",
+      "/tmp/workspace",
+      "locai-sb-ID",
+      "sh",
+      "-c",
+      "mkdir -p -- \"$(dirname -- \"$1\")\" && cat > \"$1\"",
+      "sh",
+      "new/b.php"
+    ],
+    "stdin": "<?php echo \"🦔\";",
+    "compose": null
+  },
+  {
+    "args": [
+      "inspect",
+      "locai-sb-ID"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "exec",
+      "-w",
+      "/tmp/workspace",
+      "locai-sb-ID",
+      "timeout",
+      "-k",
+      "2",
+      "120",
+      "sh",
+      "-c",
+      "cat new/b.php; ls -a"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "inspect",
+      "locai-sb-ID"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "exec",
+      "-i",
+      "-w",
+      "/tmp/workspace",
+      "locai-sb-ID",
+      "sh",
+      "-c",
+      "mkdir -p -- \"$(dirname -- \"$1\")\" && cat > \"$1\"",
+      "sh",
+      "src/a.php"
+    ],
+    "stdin": "<?php echo 2;",
+    "compose": null
+  },
+  {
+    "args": [
+      "inspect",
+      "locai-sb-ID"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "inspect",
+      "locai-sb-ID"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "exec",
+      "-i",
+      "-w",
+      "/tmp/workspace",
+      "locai-sb-ID",
+      "sh",
+      "-c",
+      "mkdir -p -- \"$(dirname -- \"$1\")\" && cat > \"$1\"",
+      "sh",
+      "r.php"
+    ],
+    "stdin": "<?php echo \"run\";",
+    "compose": null
+  },
+  {
+    "args": [
+      "inspect",
+      "locai-sb-ID"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "exec",
+      "-w",
+      "/tmp/workspace",
+      "locai-sb-ID",
+      "timeout",
+      "-k",
+      "2",
+      "120",
+      "sh",
+      "-c",
+      "cat r.php"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "inspect",
+      "locai-sb-ID"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "inspect",
+      "locai-sb-ID"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "exec",
+      "-w",
+      "/tmp/workspace",
+      "locai-sb-ID",
+      "find",
+      "./src",
+      "(",
+      "-name",
+      ".git",
+      "-o",
+      "-name",
+      "node_modules",
+      "-o",
+      "-name",
+      "vendor",
+      ")",
+      "-prune",
+      "-o",
+      "-type",
+      "f",
+      "-printf",
+      "%s\\t%p\\0"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "inspect",
+      "locai-sb-ID"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "exec",
+      "-w",
+      "/tmp/workspace",
+      "locai-sb-ID",
+      "cat",
+      "--",
+      "./src/a.php"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "inspect",
+      "locai-sb-ID"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "inspect",
+      "locai-sb-ID"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "exec",
+      "-w",
+      "/tmp/workspace",
+      "locai-sb-ID",
+      "find",
+      "./new",
+      "(",
+      "-name",
+      ".git",
+      "-o",
+      "-name",
+      "node_modules",
+      "-o",
+      "-name",
+      "vendor",
+      ")",
+      "-prune",
+      "-o",
+      "-type",
+      "f",
+      "-printf",
+      "%s\\t%p\\0"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "inspect",
+      "locai-sb-ID"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "exec",
+      "-w",
+      "/tmp/workspace",
+      "locai-sb-ID",
+      "cat",
+      "--",
+      "./new/b.php"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "inspect",
+      "locai-sb-ID"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "inspect",
+      "locai-sb-ID"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "exec",
+      "-w",
+      "/tmp/workspace",
+      "locai-sb-ID",
+      "find",
+      "./src",
+      "(",
+      "-name",
+      ".git",
+      "-o",
+      "-name",
+      "node_modules",
+      "-o",
+      "-name",
+      "vendor",
+      ")",
+      "-prune",
+      "-o",
+      "-type",
+      "f",
+      "-printf",
+      "%s\\t%p\\0"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "inspect",
+      "locai-sb-ID"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "exec",
+      "-w",
+      "/tmp/workspace",
+      "locai-sb-ID",
+      "cat",
+      "--",
+      "./src/a.php"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "inspect",
+      "locai-sb-ID"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "inspect",
+      "locai-sb-ID"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "inspect",
+      "locai-sb-ID"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "exec",
+      "-w",
+      "/tmp/workspace",
+      "locai-sb-ID",
+      "find",
+      "./link_dir/x.php",
+      "(",
+      "-name",
+      ".git",
+      "-o",
+      "-name",
+      "node_modules",
+      "-o",
+      "-name",
+      "vendor",
+      ")",
+      "-prune",
+      "-o",
+      "-type",
+      "f",
+      "-printf",
+      "%s\\t%p\\0"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "inspect",
+      "locai-sb-ID"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "inspect",
+      "locai-sb-ID"
+    ],
+    "stdin": null,
+    "compose": null
+  },
+  {
+    "args": [
+      "compose",
+      "-p",
+      "locai-sb-ID",
+      "-f",
+      "DOCK/sandboxes/ID/docker-compose.yml",
+      "down",
+      "--timeout",
+      "2",
+      "--remove-orphans"
+    ],
+    "stdin": null,
+    "compose": {
+      "name": "locai-sb-ID",
+      "services": {
+        "sandbox": {
+          "image": "locai/php-sandbox:8.3",
+          "container_name": "locai-sb-ID",
+          "init": true,
+          "command": [
+            "sleep",
+            "infinity"
+          ],
+          "working_dir": "/tmp/workspace",
+          "mem_limit": "1g",
+          "memswap_limit": "1g",
+          "cpus": 1,
+          "pids_limit": 128,
+          "cap_drop": [
+            "ALL"
+          ],
+          "security_opt": [
+            "no-new-privileges:true"
+          ],
+          "volumes": [
+            {
+              "type": "bind",
+              "source": "PROJ",
+              "target": "/project",
+              "read_only": true
+            }
+          ],
+          "labels": {
+            "locai.sandbox": "1",
+            "locai.id": "ID",
+            "locai.profile": "php",
+            "locai.php": "8.3",
+            "locai.network": "none",
+            "locai.project": "PROJ",
+            "locai.workspace": "/tmp/workspace",
+            "locai.owner": "PID",
+            "locai.started": "T"
+          },
+          "network_mode": "none"
+        }
+      }
+    }
+  },
+  {
+    "args": [
+      "rm",
+      "-f",
+      "locai-sb-ID"
+    ],
+    "stdin": null,
+    "compose": null
+  }
+]

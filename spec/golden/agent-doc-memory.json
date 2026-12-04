@@ -1,0 +1,86 @@
+[
+  {
+    "call": "doc_outline {\"path\":\"docs/guide.md\"}",
+    "result": "docs/guide.md: 14 строк, 5 разделов. Раздел целиком (с подразделами) — doc_section(path, heading) или doc_section(path, line).\nL1-14 # Guide (107 симв.)\n  L3-7 ## Install (42 симв.)\n  L8-11 ## Config (32 симв.)\n    L10-11 ### Config: db (18 симв.)\n  L12-14 ## Usage (17 симв.)"
+  },
+  {
+    "call": "doc_section {\"path\":\"docs/guide.md\",\"heading\":\"config\"}",
+    "result": "docs/guide.md L8-11:\n## Config\nset\n### Config: db\ndsn"
+  },
+  {
+    "call": "doc_section {\"path\":\"docs/guide.md\",\"line\":11}",
+    "result": "docs/guide.md L10-11:\n### Config: db\ndsn"
+  },
+  {
+    "call": "doc_section {\"path\":\"docs/guide.md\",\"heading\":\"nope\"}",
+    "result": "Ошибка: Раздела «nope» в docs/guide.md нет. Разделы: L1 Guide; L3 Install; L8 Config; L10 Config: db; L12 Usage\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type, doc_outline, note, read_chat_message, search_chat, memory_update."
+  },
+  {
+    "call": "doc_section {\"path\":\"docs/guide.md\",\"heading\":\"Install\"}",
+    "result": "docs/guide.md L3-7:\n## Install\nrun\n```bash\n# not a heading\n```"
+  },
+  {
+    "call": "memory_update {\"mode\":\"replace\",\"heading\":\"What\",\"content\":\"## 1. What\\n\\nСкелет 🦔.\\n\"}",
+    "result": "MEMORY.md: «1. What» — раздел заменён (106 → 111 байт). Новая память попадёт в системный промпт со следующего сеанса; в этом сеансе продолжай с тем, что знаешь."
+  },
+  {
+    "call": "memory_update {\"mode\":\"append\",\"heading\":\"Invariants\",\"content\":\"2. Второй.\"}",
+    "result": "MEMORY.md: «5. Invariants» — дописано в конец раздела (111 → 128 байт). Новая память попадёт в системный промпт со следующего сеанса; в этом сеансе продолжай с тем, что знаешь."
+  },
+  {
+    "call": "memory_update {\"mode\":\"prepend\",\"line\":\"9\",\"content\":\"0. Нулевой.\"}",
+    "result": "MEMORY.md: «5. Invariants» — дописано в начало раздела (128 → 147 байт). Новая память попадёт в системный промпт со следующего сеанса; в этом сеансе продолжай с тем, что знаешь."
+  },
+  {
+    "call": "memory_update {\"mode\":\"append\",\"heading\":\"History\",\"content\":\"Ещё.\"}",
+    "result": "MEMORY.md: «9. History» — дописано в конец раздела (147 → 155 байт). Новая память попадёт в системный промпт со следующего сеанса; в этом сеансе продолжай с тем, что знаешь."
+  },
+  {
+    "call": "memory_update {\"mode\":\"create\",\"content\":\"## 10. Notes\\n\\nкоротко\"}",
+    "result": "MEMORY.md: новый раздел «10. Notes» в конце файла (155 → 185 байт). Новая память попадёт в системный промпт со следующего сеанса; в этом сеансе продолжай с тем, что знаешь."
+  },
+  {
+    "call": "memory_update {\"mode\":\"create\",\"content\":\"## 10. Notes\\n\\nдубль\"}",
+    "result": "Ошибка: Раздел «10. Notes» уже есть (L18) — правь его mode=replace/append\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type, doc_outline, doc_section, note, read_chat_message, search_chat."
+  },
+  {
+    "call": "memory_update {\"mode\":\"replace\",\"heading\":\"Notes\",\"content\":\"## 11. Не так\\n\\nx\"}",
+    "result": "Ошибка: В content заголовок «11. Не так» уровня 2 — не выше подраздела «10. Notes» (уровень 3+). Новый раздел — mode=create.\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type, doc_outline, doc_section, note, read_chat_message, search_chat."
+  },
+  {
+    "call": "memory_update {\"file\":\"JOURNAL.md\",\"mode\":\"prepend\",\"heading\":\"2026-12-03\",\"content\":\"- новая\"}",
+    "result": "JOURNAL.md: «2026-12-03» — дописано в начало раздела (64 → 77 байт)."
+  },
+  {
+    "call": "memory_update {\"file\":\"JOURNAL.md\",\"mode\":\"create\",\"heading\":\"2026-12-03\",\"content\":\"## 2026-12-04\\n\\n- завтра\"}",
+    "result": "JOURNAL.md: новый раздел «2026-12-04» перед «2026-12-03» (77 → 108 байт)."
+  },
+  {
+    "call": "memory_update {\"file\":\"ISSUE.md\",\"mode\":\"create\",\"content\":\"# ISSUE\\n\\n## Open\\n\\n- B1\"}",
+    "result": "ISSUE.md: новый раздел «ISSUE» в конце файла (0 → 23 байт)."
+  },
+  {
+    "call": "memory_update {\"file\":\"README.md\",\"mode\":\"append\",\"heading\":\"x\",\"content\":\"y\"}",
+    "result": "Ошибка: Править можно только: MEMORY.md, ISSUE.md, JOURNAL.md, INTERNALS.md (не README.md)\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type, doc_outline, doc_section, note, read_chat_message, search_chat."
+  },
+  {
+    "call": "memory_update {\"mode\":\"append\",\"heading\":\"Notes\",\"content\":\"длинно длинно длинно длинно длинно длинно длинно длинно длинно длинно длин",
+    "result": "Ошибка: content длиннее 16000 символов — правь по разделам\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type, doc_outline, doc_section, note, read_chat_message, search_chat."
+  },
+  {
+    "call": "read_chat_message {\"id\":1}",
+    "result": "Ошибка: Сообщения #1 нет. Номера видны в сводке и пометках; поиск — search_chat\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type, doc_outline, doc_section, note, search_chat, memory_update."
+  },
+  {
+    "file": "MEMORY.md",
+    "content": "# MEMORY\n\n## 1. What\n\nСкелет 🦔.\n\n## 5. Invariants\n\n0. Нулевой.\n1. Первый.\n2. Второй.\n\n## 9. History\n\nСм. JOURNAL.md.\nЕщё.\n\n## 10. Notes\n\nкоротко\n"
+  },
+  {
+    "file": "JOURNAL.md",
+    "content": "# JOURNAL\n\nВступление.\n\n## 2026-12-04\n\n- завтра\n\n## 2026-12-03\n\n- новая\n- старая\n"
+  },
+  {
+    "file": "ISSUE.md",
+    "content": "# ISSUE\n\n## Open\n\n- B1\n"
+  }
+]

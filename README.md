@@ -1,159 +1,104 @@
-# Template/BaseModel
+# LocAI — агент (ask)
 
-Заготовка для PHP-агентов LocAI: клиент OpenAI-совместимого API Strata и базовый класс агента.
-Без зависимостей: PHP 8.1+ и расширение `curl`.
+Агент LocAI на **Node.js 22+**: клиент OpenAI-совместимого API (Strata, Ollama, vLLM, llama.cpp, OpenAI,
+OpenRouter), агент с циклом вызова инструментов, инструменты для чтения проекта, песочница в Docker
+(PHP + Node.js), конвертация документов (pandoc), тесты агента на модели. Одно ядро `lib/` — для консоли
+(`cli/locai.js`) и GUI на Electron (LocAI/StrataChat).
+
+Модули ES (`"type": "module"`), обычный JS с проверкой типов по JSDoc (`// @ts-check`, `tsc`) — без шага
+сборки. Зависимость рантайма одна: `socks-proxy-agent` (SOCKS5-прокси для запросов к модели).
+До 2026-12-04 агент был на PHP (история переноса — `doc/step19…step28`).
+
+## Быстрый старт
+
+```bash
+make install                    # npm ci (Node.js 22+)
+make check                      # проверка типов + тесты spec/ (без модели и Docker)
+node cli/locai.js --models      # модели на сервере — должна показаться qwen3.8-flash-next-iq3_xxs
+node cli/locai.js "Привет, кто ты?"                 # один вопрос, ответ потоком
+node cli/locai.js                                   # диалог (/help, /reset, /exit)
+node cli/locai.js --root=/path/to/project "Где объявлен класс Client?"
+node cli/locai.js --no-tools "..."                  # без инструментов
+node cli/locai.js --no-memory "..."                 # без памяти проекта (MEMORY.md)
+node cli/locai.js --no-sandbox "..."                # без инструментов sandbox_*
+```
 
 ## Состав
 
-| Файл | Что делает |
+| Путь | Что делает |
 |---|---|
-| `config.php` | общие настройки: таймауты, контекст, инструменты, пути к файлам `storage/` |
-| `storage/llm.json` | модели: Strata, Ollama, OpenAI и любые OpenAI-совместимые — адреса, ключи, параметры |
-| `storage/config.json` | какая модель из `llm.json` выбрана по умолчанию |
-| `src/Llm/ModelRegistry.php`, `src/Cli/LlmCommand.php` | выбор модели, `llm` / `llm use NAME` |
-| `bootstrap.php` | автозагрузка `LocAI\*` из `src/`, возвращает конфиг |
-| `src/Llm/Client.php` | `/v1/models`, `/v1/chat/completions`: `chat()` — ответ целиком, `stream()` — потоком (SSE) |
-| `src/Llm/Response.php` | итог запроса: текст, размышления, tool_calls, usage, время |
-| `src/Agent/BaseAgent.php` | системный промпт + история + цикл вызова инструментов; от него наследуются агенты |
-| `src/Agent/ChatAgent.php` | пример агента — простой диалог |
-| `src/Agent/ProjectMemory.php` | память проекта `MEMORY.md`: читается при старте и дописывается к системному промпту |
-| `src/Agent/ContextCompactor.php` | сжатие истории: увиденные большие результаты инструментов заменяются пометками |
-| `src/Tools/DocTools.php` | `doc_outline` / `doc_section` — чтение `.md` по разделам вместо целиком |
-| `src/Tools/PandocTools.php` | `pandoc_convert` — конвертация `.md` в PDF/HTML (pandoc на хосте) |
-| `src/Cli/PandocCommand.php` | `pandoc check` — что установлено: pandoc, PDF-движок, стили, форматы |
-| `storage/pandoc.css` | стили, которые инструмент подключает к pandoc (`--css`) |
-| `JOURNAL.md` | журнал изменений: дата — что сделано — как проверено; в память не входит, читается инструментами |
-| `ISSUE.md` | открытые задачи, баги, идеи (раздел «Open»); в память не входит; модель пишет туда через `memory_update` |
-| `INTERNALS.md` | подробности для правок кода (все константы и лимиты, устройство песочницы, pandoc, полный список проверок); в память не входит |
-| `src/Tools/ToolRegistry.php` | инструменты из `storage/tool.json`: проверка, сохранение, описание для API |
-| `src/Tools/ToolRunner.php` | выполнение вызова: пути только внутри корня, без shell, таймаут, лимиты вывода и размера файла |
-| `src/Tools/SandboxTools.php` | инструменты песочницы для модели: `sandbox_start/exec/stop`, остановка при выходе |
-| `src/Sandbox/SandboxManager.php` | песочницы в Docker по правилам `storage/docker.json` |
-| `src/Cli/ToolsCommand.php` | `tools list/add/edit/remove/enable/disable` |
-| `src/Cli/SandboxCommand.php` | `sandbox build/start/exec/list/stop` |
-| `src/Testing/TestRunner.php`, `src/Cli/TestCommand.php` | тесты агента из `storage/tests.json` |
-| `storage/tool.json` | сохранённые инструменты: `search` (rg) и `read_file` (cat) |
-| `bin/chat.php` | проверка из консоли |
-
-## Node.js (перенос с PHP)
-
-Агент переезжает на Node.js: одно ядро (`lib/`) для консоли (`cli/locai.js`) и GUI на Electron
-(LocAI/StrataChat). Перенос идёт по шагам, PHP-версия остаётся рабочей, пока Node не догонит её по тестам;
-новые функции на это время в PHP не добавляются. План и состояние — `ISSUE.md` § Перенос на Node.js,
-правила переноса — `INTERNALS.md` § Node port.
-
-Требования: **Node.js 22+** (Electron 45 несёт Node 22). Модули ES (`"type": "module"`), обычный JS с
-проверкой типов по JSDoc (`// @ts-check`, `npm run typecheck`) — без шага сборки. Внешняя зависимость
-рантайма одна: `socks-proxy-agent` (SOCKS5-прокси для запросов к модели).
-
-```bash
-npm ci                          # или make node-install
-npm run check                   # проверка типов + тесты spec/ (без модели и Docker); make node-check
-node cli/locai.js llm           # модели из storage/llm.json (те же файлы, что у PHP)
-node cli/locai.js config        # настройки: значение, откуда взято, пояснение
-node cli/locai.js tools list    # инструменты (add | edit | remove | enable | disable — как в PHP)
-node cli/locai.js "вопрос"      # агент: один вопрос; без аргументов — диалог; make node-chat
-node cli/locai.js --root=DIR --no-memory "вопрос"   # флаги как у PHP: --root, --no-tools, --no-memory, --model
-```
-
-**Настройки Node-версии — в `storage/config.json`** (а не в коде): таймауты, контекст, прокси, сжатие и
-сворачивание, разрешённые программы, память, pandoc (`pandoc_*`). Схема — тип, значение по умолчанию и
-пояснение каждой настройки — в `config.js` (`SETTINGS`); нет ключа в файле — берётся значение по
-умолчанию, неизвестный ключ или неверный тип — ошибка при старте со списком всех проблем. Там же поле
-`"model"` — выбранная модель (`llm use NAME`). PHP-версия по-прежнему читает свой `config.php` и из
-`config.json` берёт только `"model"`; пока она жива, меняйте значения в обоих местах.
-
-Подробно о каждом шаге переноса и улучшений — в `doc/` (`doc/README.md` — оглавление).
-
-Сейчас перенесено:
-- шаг 1 — `lib/llm/`: клиент OpenAI-совместимого API (поток SSE, склейка tool_calls, `reasoning_content`,
-  серверы без потока, SOCKS5 с логином, отмена через `AbortSignal` — будущая кнопка «Стоп»), реестр моделей,
-  ответ; CLI: `llm [use NAME]`, `--models`, вопрос, диалог без инструментов (`/help`, `/reset`, `/exit`;
-  Ctrl+C во время ответа прерывает ответ);
-- шаг 2 — настройки в `storage/config.json` + `config`; `lib/tools/`: реестр `tool.json`, запуск
-  инструментов (без shell, пути внутри корня, лимиты, обрезка), команда `tools`; `lib/support/process.js`;
-  тесты сверки с PHP (`spec/parity.test.js`: описания инструментов и ответы на вызовы совпадают);
-- шаг 3 — `lib/agent/`: агент (цикл с инструментами, лимиты, оценка контекста, сжатие, сворачивание,
-  архив `#N`, память проекта), `doc_outline`/`doc_section`, `memory_update`, `note`, `read_chat_message`,
-  `search_chat`; консольный диалог — полноценный агент. Сверка с PHP: системный промпт, оценка контекста,
-  сжатие, сводка, правки памяти совпадают (`spec/agent-parity.test.js`). Новое: отмена ответа (`{signal}`,
-  Ctrl+C) — вызовы инструментов из прерванного ответа не выполняются;
-- шаг 4 — `lib/sandbox/`: песочница в Docker (запуск, команды, запись файлов, перенос в проект без удалений),
-  инструменты `sandbox_*` в диалоге (`--no-sandbox` — без них; песочницы сеанса останавливаются при выходе),
-  команда `node cli/locai.js sandbox build|start|exec|put|export|list|stop|cleanup` — как в PHP. Сверка с
-  PHP на подставном docker: ответы инструментов и вызовы docker совпадают (`spec/sandbox-parity.test.js`);
-- шаг 5 — `pandoc_convert` (`lib/tools/pandoc-tools.js`: одноразовый контейнер или pandoc хоста, те же правила)
-  и `node cli/locai.js pandoc check`. Сверка с PHP на подставных pandoc и docker: ответы, аргументы pandoc и
-  `docker run`, `check()` и файлы проекта совпадают (`spec/pandoc-parity.test.js`);
-- шаг 6 — тесты агента на модели: `node cli/locai.js test [NAME ...] [--list]` (`lib/testing/`), те же
-  `storage/tests.json` и отчёты в `storage/test-results/`. Сверка с PHP на имитации модели: результаты,
-  проверки, ход прогона и запросы к модели совпадают (`spec/test-runner.test.js`).
-
-- шаг 6, часть 2 — в образе песочницы есть Node.js 22 и npm: модель может проверить JS-проект (в том числе
-  сам LocAI) командами `npm ci` (сеть `bridge`) и `npm run check`. Нужна пересборка образа (`sandbox build`).
-
-Node-версия умеет всё, что PHP. Осталось: сверка на настоящей модели и удаление PHP (`ISSUE.md` § Перенос
-на Node.js).
-
-Отличия от PHP: пароль прокси нигде не показывается (`user:***`), `stream()`/`chat()` принимают
-`{signal}` для отмены.
-
-## Проверка
-
-```bash
-php bin/chat.php --models            # должна показаться qwen3.8-flash-next-iq3_xxs
-php bin/chat.php "Привет, кто ты?"   # ответ потоком
-php bin/chat.php                     # диалог (/help — справка, /reset — очистить историю, /exit — выход)
-php bin/chat.php --root=/path/to/project "Где объявлен класс Client?"   # с инструментами
-php bin/chat.php --no-tools "..."    # без инструментов
-php bin/chat.php --no-memory "..."  # без памяти проекта (MEMORY.md)
-php test/project_memory.php && php test/sandbox_network.php && php test/context_compaction.php   # офлайн
-php test/pandoc_tool.php                # офлайн-тест конвертации (на подставном pandoc, без сети)
-php bin/chat.php pandoc check           # что установлено на хосте: pandoc, PDF-движок, стили
-```
+| `cli/locai.js` | консоль: флаги, подкоманды, диалог, подключение инструментов, статистика ответа |
+| `cli/*-command.js`, `cli/output.js`, `cli/prompter.js` | подкоманды `tools`, `sandbox`, `pandoc`, `test`; вывод; вопросы-ответы |
+| `config.js` | схема настроек (тип, значение по умолчанию, пояснение) и `loadConfig()` |
+| `lib/llm/` | `Client` (`/v1/models`, `/v1/chat/completions`: `chat()` целиком, `stream()` потоком SSE, SOCKS5, отмена `{signal}`), `Response`, `ModelRegistry` |
+| `lib/agent/` | `BaseAgent` (системный промпт, история, цикл инструментов, учёт контекста), `ChatAgent`, `ProjectMemory`, сжатие (`compactor`), сворачивание (`folder`), архив `#N` |
+| `lib/tools/` | `ToolRegistry` (`storage/tool.json`), `ToolRunner` (пути внутри корня, без shell, таймаут, лимиты), обработчики `doc_*`, `memory_update`, `pandoc_convert`, `sandbox_*` |
+| `lib/sandbox/` | `SandboxManager` (песочницы в Docker по `storage/docker.json`), `ProjectExporter` (песочница → проект) |
+| `lib/testing/` | `TestRunner` — тесты агента из `storage/tests.json` |
+| `lib/support/` | запуск программ (`process`), разделы `.md`, строки (`text`) |
+| `storage/config.json` | настройки и выбранная модель (`"model"`) |
+| `storage/llm.json` | модели: адреса, ключи, параметры |
+| `storage/tool.json` | инструменты модели |
+| `storage/docker.json` | правила песочницы; `docker/php/Dockerfile` — образ (песочница и pandoc) |
+| `storage/tests.json` | тесты агента на модели; `storage/pandoc.css` — стили PDF/HTML |
+| `spec/` | тесты кода (`node:test`): имитации модели, docker, pandoc; эталоны `spec/golden/` |
+| `MEMORY.md` | память проекта для модели (в системном промпте) |
+| `INTERNALS.md` · `ISSUE.md` · `JOURNAL.md` · `doc/` | подробности для правок кода · задачи и баги · журнал · подробности каждого шага |
 
 ## Makefile
 
-Быстрый доступ к частым командам (цели и их описания — в шапке `Makefile` и через `make help`;
-переменные: `Q=`, `MODEL=`, `ROOT=`, `NAME=`, `ID=`, `SRC=`, `DEST=`, `CMD=`, `NAMES=`, `PHP=`, `NET=`):
+Цели и описания — `make help`; переменные: `Q=`, `MODEL=`, `ROOT=`, `NAME=`, `ID=`, `SRC=`, `DEST=`, `CMD=`,
+`TIMEOUT=`, `NAMES=`, `PHP=`, `NET=`, `OUT=`.
 
 | Цель | Что делает |
 |---|---|
 | `make` / `make chat` | диалог (`make chat Q="вопрос" MODEL=ollama ROOT=/путь`) |
-| `make once Q="..."` | один вопрос без диалога |
+| `make once Q="..."` | один вопрос |
 | `make chat-nt` / `make chat-nm` | без инструментов / без памяти проекта |
 | `make models` | модели на сервере выбранной модели (`--models`) |
 | `make llm` / `make llm-use NAME=x` | список из `storage/llm.json` / выбрать модель по умолчанию |
-| `make tools` | редактирование инструментов: `tools list\|add\|edit NAME\|remove NAME\|enable NAME\|disable NAME` |
+| `make tools`, `tools-add`, `tool-edit NAME=x`, … | инструменты: `list\|add\|edit\|remove\|enable\|disable` |
 | `make sandbox` / `sandbox-up` / `sandbox-build` | список песочниц / запустить / собрать образ |
-| `make sandbox-exec ID=x CMD="php -v"` | команда внутри песочницы |
-| `make sandbox-export ID=x SRC=... DEST=...` | перенести файл из песочницы в проект |
-| `make sandbox-stop ID=x` / `sandbox-cleanup` | остановить песочницу / убрать сирот и отчёты |
-| `make test [NAMES="a b"]` / `test-list` / `test-chat` | тесты агента на модели |
-| `make lint` / `offline` / `check` / `all` | `php -l` / офлайн-тесты / офлайн + `tools list` / всё, что не требует модель и Docker |
-| `make node-install` / `node-check` / `node-chat` / `node-test` | Node: `npm ci` / типы + тесты `spec/` / агент / тесты агента на модели |
+| `make sandbox-exec ID=x CMD="php -v" [TIMEOUT=300]` | команда внутри песочницы |
+| `make sandbox-export ID=x SRC=... DEST=...` | перенести из песочницы в проект |
+| `make sandbox-stop ID=x` / `sandbox-cleanup` | остановить песочницу / убрать осиротевшие |
+| `make pandoc-check` | готов ли `pandoc_convert` |
+| `make install` / `check` / `golden` | `npm ci` / типы + тесты `spec/` / обновить эталоны `spec/golden/` |
+| `make test [NAMES="a b"]` / `test-list` / `test-chat NAME=x` / `all` | тесты агента на модели / `check` + `test` |
 | `make clean` | удалить `storage/sandboxes`, `storage/test-results` |
-| `make pack [OUT=папка]` | архив проекта `../<папка>-<ГГГГММДД-ЧЧММ>-<коммит>.tgz` для Claude: без `.git`, `.idea`, `vendor`, `.env`, runtime; внутри `REVISION` — коммит и его дата, ветка, время упаковки, незакоммиченные файлы |
+| `make pack [OUT=папка]` | архив проекта `../<папка>-<ГГГГММДД-ЧЧММ>-<коммит>.tgz` для Claude: без `.git`, `.idea`, `node_modules`, `vendor`, `.env`, runtime; внутри `REVISION` — коммит, ветка, время упаковки, незакоммиченные файлы |
+
 ## Команды диалога
 
-В режиме диалога (`php bin/chat.php` без вопроса) строки, начинающиеся с `/`, модель не передаются:
+В диалоге (`node cli/locai.js` без вопроса) строки, начинающиеся с `/`, модели не передаются:
 
 | Команда | Что делает |
 |---|---|
-| `/help`, `/?` | краткая справка: команды диалога и запуск подкоманд CLI |
-| `/reset` | очистить историю (системный промпт, память проекта и инструменты остаются) |
+| `/help`, `/?` | краткая справка: команды диалога и подкоманды CLI |
+| `/reset` | очистить историю, архив и сводку (системный промпт, память проекта и инструменты остаются) |
 | `/exit`, `/quit` | выйти; песочницы сеанса останавливаются |
 
-Текст справки — `ChatAgent::usage()`, одна строка-подсказка в приветствии — `ChatAgent::usageHint()`.
+Ctrl+C во время ответа прерывает ответ (вызовы инструментов из прерванного ответа не выполняются).
+
+## Настройки
+
+Все настройки — в **`storage/config.json`**: таймауты, контекст, прокси, сжатие и сворачивание, разрешённые
+программы, память, pandoc (`pandoc_*`). Схема — тип, значение по умолчанию и пояснение каждой — в `config.js`
+(`SETTINGS`). Нет ключа в файле — значение по умолчанию; неизвестный ключ или неверный тип — ошибка при
+старте со списком всех проблем.
+
+```bash
+node cli/locai.js config        # каждая настройка: значение, откуда взято, пояснение
+```
 
 ## Модели
 
-Модели описаны в `storage/llm.json`, выбранная по умолчанию — в `storage/config.json`.
+Модели описаны в `storage/llm.json`, выбранная по умолчанию — поле `"model"` в `storage/config.json`.
 
 ```bash
-php bin/chat.php llm                  # список, * — выбранная; видно, задан ли ключ
-php bin/chat.php llm use openai       # выбрать по умолчанию (пишет config.json)
-php bin/chat.php --model=ollama "..." # разово другая модель
+node cli/locai.js llm                  # список, * — выбранная; видно, задан ли ключ
+node cli/locai.js llm use openai       # выбрать по умолчанию (пишет config.json)
+node cli/locai.js --model=ollama "..." # разово другая модель
 ```
 
 ```json
@@ -171,103 +116,50 @@ php bin/chat.php --model=ollama "..." # разово другая модель
 }
 ```
 
-- `api` — пока только `openai`: любой OpenAI-совместимый `/v1/chat/completions` (Strata, Ollama, vLLM,
-  llama.cpp, OpenAI, OpenRouter и т.п.). Другие протоколы — отдельным адаптером, когда понадобятся.
+- `api` — пока только `openai`: любой OpenAI-совместимый `/v1/chat/completions`.
 - `base_url` — без `/v1`. `model: null` — первая модель из `/v1/models`.
 - Ключ: `api_key_env` — имя переменной окружения (рекомендуется); `api_key` — прямо в файле (тогда не
   коммитьте `llm.json`). Если переменная не задана, агент сразу скажет об этом.
-- `stream: false` — для серверов без потоковой выдачи: агент делает обычный запрос, ответ приходит целиком.
+- `stream: false` — для серверов без потоковой выдачи: ответ приходит целиком.
 - `options` — поля запроса по умолчанию. Для новых моделей OpenAI вместо `max_tokens` —
   `max_completion_tokens`; reasoning-модели могут не принимать `temperature`.
 - `context_tokens` — окно модели: от него агент считает, когда перестать звать инструменты.
-- `proxy` — SOCKS5-прокси для запросов к этой модели: `socks5://[user:pass@]host:port`,
-  `socks5h://...` (DNS тоже через прокси) или просто `host:port`. Только SOCKS5; http/https-прокси
-  отклоняются. `proxy: ""` — работать напрямую. Без своего `proxy` у модели действует `proxy` из
-  `config.php`. Локальные адреса (`127.0.0.1`, `localhost`, `::1`) через прокси не гонятся.
-- `LOCAI_BASE_URL` / `LOCAI_MODEL` / `LOCAI_API_KEY` / `LOCAI_PROXY` переопределяют поля выбранной модели.
+- `proxy` — SOCKS5-прокси для этой модели: `socks5://[user:pass@]host:port`, `socks5h://...` (DNS тоже
+  через прокси) или `host:port`. Только SOCKS5. `proxy: ""` — напрямую. Без своего `proxy` действует `proxy`
+  из `storage/config.json`. Локальные адреса (`127.0.0.1`, `localhost`, `::1`) через прокси не идут. Пароль
+  прокси нигде не показывается (`user:***`).
+- `LOCAI_BASE_URL` / `LOCAI_MODEL` / `LOCAI_API_KEY` / `LOCAI_PROXY` переопределяют поля выбранной модели,
+  `LOCAI_TOOLS_ROOT` — корень инструментов.
 
 ## Инструменты
 
 ```bash
-php bin/chat.php tools list          # список: зелёные — активные, серые — отключённые
-php bin/chat.php tools add           # добавить (вопрос-ответ)
-php bin/chat.php tools edit NAME     # изменить (Enter — оставить значение)
-php bin/chat.php tools remove NAME   # удалить
-php bin/chat.php tools enable NAME   # включить
-php bin/chat.php tools disable NAME  # отключить: остаётся в tool.json, но модели не предлагается
+node cli/locai.js tools list          # список: зелёные — активные, серые — отключённые
+node cli/locai.js tools add           # добавить (вопрос-ответ)
+node cli/locai.js tools edit NAME     # изменить (Enter — оставить значение)
+node cli/locai.js tools remove NAME   # удалить
+node cli/locai.js tools enable NAME   # включить
+node cli/locai.js tools disable NAME  # отключить: остаётся в tool.json, но модели не предлагается
 ```
 
-По умолчанию активны все: `search`, `read_file`, `head_file`, `tail_file`, `count_lines` (wc),
-`list_dir` (ls), `file_type` (file), `doc_outline`, `doc_section`, `note`, `read_chat_message`, `search_chat`, `memory_update`,
-`pandoc_convert` и инструменты
-песочницы. Отключить ненужные — `tools disable NAME`. `pandoc_convert` и инструменты песочницы привязаны
-к обработчикам (`handler`): они предлагаются модели только если обработчик подключён — `pandoc_convert`
-появляется лишь там, где на хосте есть `pandoc`.
+По умолчанию активны все: `search` (rg), `read_file`, `head_file`, `tail_file`, `count_lines` (wc),
+`list_dir` (ls), `file_type` (file), `doc_outline`, `doc_section`, `note`, `read_chat_message`, `search_chat`,
+`memory_update`, `pandoc_convert` и инструменты песочницы. Встроенные (`"handler"` вместо `"command"`)
+предлагаются модели, только если обработчик подключён: `pandoc_convert` — когда собран образ (или есть pandoc
+на хосте), `sandbox_*` — когда есть `storage/docker.json` и нет `--no-sandbox`.
 
-Команда инструмента — программа и аргументы; `{param}` заменяется значением от модели.
-Запуск без shell: `|`, `>`, `;` не работают и не опасны. Программа должна быть в `allowed_commands`
-(config.php) — там только читающие: rg, cat, head, tail, wc, ls, file.
-
-Типы параметров: `string`, `integer`, `path` (только внутри корня проекта, `--root` или текущая папка).
+Команда инструмента — программа и аргументы; `{param}` заменяется значением от модели. Запуск без shell:
+`|`, `>`, `;` не работают и не опасны. Программа должна быть в `allowed_commands` (`storage/config.json`) —
+там только читающие: rg, cat, head, tail, wc, ls, file. Типы параметров: `string`, `integer`, `path` (только
+внутри корня проекта: `--root` или текущая папка).
 
 Защита контекста:
 - `max_output_chars` — длинный вывод обрезается по строкам, модель получает пометку «сузь запрос»;
 - `max_file_bytes` — большой файл не открывается, модель получает ошибку со списком других инструментов;
-- после лимита модель получает последний запрос без инструментов и с просьбой ответить по собранному;
-  если она всё равно пытается вызвать инструмент (Qwen — текстом `<tool_call>`), вместо ответа будет
-  пометка «модель не дала итоговый ответ» (`finishReason: tool_limit`);
 - агент считает занятый контекст (оценка по символам, уточняется по `usage` от сервера): после
   `context_fill` (80%) окна или `max_tool_steps` раундов инструменты больше не предлагаются — модель отвечает
-  по собранному.
-
-### Конвертация документов (pandoc)
-
-Инструмент `pandoc_convert` запускает pandoc в **одноразовом контейнере** из образа песочницы
-(`docker/php/Dockerfile`: pandoc + weasyprint + шрифты) — на каждый файл `docker run --rm`. Песочницу модели
-поднимать не нужно, от `--no-sandbox` инструмент не зависит. Модель вызывает его **только по явной просьбе
-пользователя** сохранить файл или файлы в PDF/HTML; сама `.md` она не конвертирует и не предлагает это.
-
-```bash
-make sandbox-build              # один раз: образ с pandoc (нужен интернет)
-php bin/chat.php pandoc check   # режим, docker, версии pandoc и PDF-движка в образе, стили, форматы
-node cli/locai.js pandoc check  # то же в Node-версии (настройки pandoc_* в storage/config.json)
-```
-
-Изоляция контейнера: сеть `none`, корень ФС только на чтение (`/tmp` — tmpfs), `--cap-drop ALL`,
-`no-new-privileges`, не root (uid агента, а если агент от root — 1000), лимиты памяти/CPU/процессов из
-профиля `docker.json`. Проект смонтирован **только на чтение** в `/project`, `storage/pandoc.css` — отдельным
-файлом, результат пишется в пустую временную папку хоста (`/out`), и уже агент кладёт его в проект. Поэтому
-сырой HTML или картинки в `.md` (ссылки `file://`, вложения weasyprint) не дотянутся до файлов хоста и сети.
-Без собранного образа (или без Docker) инструмент модели не предлагается — `pandoc check` подскажет, что делать.
-
-Правила зашиты в `src/Tools/PandocTools.php` и не расширяются параметрами модели:
-
-- форматы строго `pdf` и `html` — произвольный `--to` (docx, latex, epub) модели недоступен;
-- вход — существующий `.md`/`.markdown` внутри корня инструментов; результат — строго `.pdf`/`.html` там же,
-  расширение обязано соответствовать формату, `.git` запрещён, симлинки и выходы за корень отклоняются;
-- чужой существующий файл не перезаписывается: только ранее созданный этим инструментом либо `overwrite=1`,
-  когда пользователь явно просит обновить именно этот файл;
-- результат → временный файл рядом с целью → `rename` (сбой pandoc не портит существующий файл);
-- HTML самодостаточный (`--embed-resources`): стили и картинки внутри файла; картинки ищутся от папки `.md`;
-- pandoc запускается без shell (argv) с таймаутом (внутри контейнера — `timeout`, зависший контейнер
-  удаляется по имени); своих аргументов, движка и css модель не передаёт.
-
-Настройки (`config.php`):
-
-```php
-'pandoc' => [
-    'mode'       => 'docker',                        // docker | host (pandoc из PATH хоста — без изоляции)
-    'bin'        => 'pandoc',                        // имя программы (в образе или на хосте)
-    'css'        => __DIR__ . '/storage/pandoc.css', // null/'' — оформление pandoc по умолчанию
-    'pdf_engine' => 'weasyprint',                    // '' — движок по умолчанию у самого pandoc
-    'timeout'    => 60,                              // секунд на один файл
-    'max_files'  => 10,                              // файлов за один вызов
-    // 'docker' => ['image' => ..., 'memory' => ...] — по умолчанию из профиля docker.json
-],
-```
-
-`mode => 'host'` — для машины без Docker (`sudo apt install pandoc weasyprint`); изоляции тогда нет, поэтому
-используй его, только если `.md` в проекте свои.
+  по собранному; если она всё равно вызывает инструмент (Qwen — текстом `<tool_call>`), вместо ответа будет
+  пометка «модель не дала итоговый ответ» (`finishReason: tool_limit`).
 
 ### Сжатие контекста
 
@@ -275,7 +167,7 @@ node cli/locai.js pandoc check  # то же в Node-версии (настрой
 оставался в истории до конца. Теперь:
 
 - **Результат инструмента виден модели один шаг.** Как только модель на него ответила, результат длиннее
-  `compact_tool_chars` (config.php, 2000 символов; `0` — выключить) заменяется пометкой: какой инструмент,
+  `compact_tool_chars` (`storage/config.json`, 2000 символов; `0` — выключить) заменяется пометкой: какой инструмент,
   с какими аргументами, сколько весил, первая строка и как перечитать точечно.
 - **`note(text)`** — модель сохраняет выжимку из прочитанного: факты, имена, пути, строки, решения.
   Заметка живёт в истории (в аргументах вызова), её сжатие не трогает. Подсказка в системном промпте
@@ -303,7 +195,7 @@ node cli/locai.js pandoc check  # то же в Node-версии (настрой
   - …дословно…
 Ход (#номер — что было):
   #1 user: «добавь прокси в Client»
-  #2 read_file {"path":"src/Llm/Client.php"} → 9800 симв.
+  #2 read_file {"path":"lib/llm/client.js"} → 9800 симв.
   #5 ответ: «Готово, изменил handle()…»
 ```
 
@@ -316,100 +208,113 @@ node cli/locai.js pandoc check  # то же в Node-версии (настрой
   промпт + инструменты) остаётся в кеше Strata. Сворачивание партиями — чтобы кеш пересчитывался редко.
 - В чате о сворачивании пишется серая строка `[context] свёрнуто #A–#B …`. `/reset` очищает и архив.
 
+### Конвертация документов (pandoc)
+
+`pandoc_convert` запускает pandoc в **одноразовом контейнере** из образа песочницы (`docker/php/Dockerfile`:
+pandoc + weasyprint + шрифты) — на каждый файл `docker run --rm`. Песочницу модели поднимать не нужно, от
+`--no-sandbox` инструмент не зависит. Модель вызывает его **только по явной просьбе пользователя** сохранить
+файл(ы) в PDF/HTML.
+
+```bash
+make sandbox-build               # один раз: образ с pandoc (нужен интернет)
+node cli/locai.js pandoc check   # режим, docker, версии pandoc и PDF-движка в образе, стили, форматы
+```
+
+Изоляция: сеть `none`, корень ФС только на чтение (`/tmp` — tmpfs), `--cap-drop ALL`, `no-new-privileges`, не
+root (uid агента, а если агент от root — 1000), лимиты памяти/CPU/процессов из профиля `docker.json`. Проект
+**только на чтение** в `/project`, `storage/pandoc.css` — отдельным файлом, результат — во временную папку
+хоста (`/out`), в проект его кладёт агент. Сырой HTML или картинки в `.md` (`file://`, вложения weasyprint) не
+дотянутся до файлов хоста и сети. Без образа (или без Docker) инструмент модели не предлагается.
+
+Правила (`lib/tools/pandoc-tools.js`) параметрами модели не расширяются:
+- форматы строго `pdf` и `html`; вход — `.md`/`.markdown` внутри корня; результат — `.pdf`/`.html` там же,
+  расширение соответствует формату, `.git`, симлинки и выходы за корень запрещены;
+- чужой существующий файл не перезаписывается: только созданный этим инструментом в сеансе либо
+  `overwrite=1`, когда пользователь явно просит обновить именно его;
+- результат → временный файл рядом с целью → `rename` (сбой не портит существующий файл);
+- HTML самодостаточный (`--embed-resources`), картинки ищутся от папки `.md`;
+- pandoc без shell с таймаутом; своих аргументов, движка и css модель не передаёт.
+
+Настройки (`storage/config.json`): `pandoc_mode` (`docker` | `host` — pandoc из PATH хоста, без изоляции:
+только если `.md` свои), `pandoc_bin`, `pandoc_css` (`''` — оформление pandoc), `pandoc_pdf_engine`
+(`weasyprint`; `''` — движок pandoc по умолчанию), `pandoc_timeout` (60 с на файл), `pandoc_max_files` (10).
+
 ## Свой агент
 
-```php
-$config = require __DIR__ . '/bootstrap.php';
+```js
+import { loadConfig } from './config.js';
+import { BaseAgent } from './lib/agent/index.js';
+import { Client } from './lib/llm/index.js';
 
-final class Summarizer extends \LocAI\Agent\BaseAgent
-{
-    protected function systemPrompt(): string
-    {
+class Summarizer extends BaseAgent {
+    systemPrompt() {
         return 'Сжимай присланный текст до 5 пунктов.';
     }
 }
 
-$agent = new Summarizer(new \LocAI\Llm\Client($config), ['temperature' => 0.3]);
-echo $agent->ask($text)->content;
+const agent = new Summarizer(new Client(loadConfig()), { temperature: 0.3 });
+console.log((await agent.ask(text)).content);
 ```
 
 ## Память проекта (MEMORY.md)
 
-`MEMORY.md` в корне проекта — самодокументация: карта файлов, ключевые константы, инварианты
-безопасности (очередь задач и замечаний — в `ISSUE.md`, в промпт не входит). При старте `bin/chat.php` читает её и дописывает к системному
-промпту агента, а в консоль выводит строку `[memory] Память проекта загружена: <путь> — <размер>, ~N токенов`.
-Так контекст не теряется после перезапуска: модель сразу знает проект и не тратит шаги на его обход.
+`MEMORY.md` в корне проекта — самодокументация: карта файлов, ключевые лимиты, инварианты. При старте агент
+дописывает её к системному промпту и пишет `[memory] Память проекта загружена: <путь> — <размер>, ~N токенов`.
+Так контекст не теряется после перезапуска: модель сразу знает проект.
 
-- Файл и лимит — в `config.php`: `memory_file` (по умолчанию `MEMORY.md`), `memory_max_bytes`
-  (по умолчанию 32768 байт; `0` — память не подгружать).
-- `--no-memory` — запуск без памяти; `--root=DIR` — память берётся из `DIR/MEMORY.md`.
-- Файл больше лимита — в промпт попадает начало по границе строки и пометка «память обрезана,
-  остальное читай инструментами». Пустой или недоступный файл — память просто не загружается.
-- Блок памяти постоянен между запросами и идёт сразу после базового промпта (до подсказки об
-  инструментах), поэтому начало контекста по-прежнему переиспользуется сервером.
-- Рядом два файла, которые в системный промпт **не** входят (модель читает их `doc_outline`/`doc_section`):
-  `JOURNAL.md` — история правок (дата — что сделано — как проверено), `ISSUE.md` — открытые задачи,
-  баги и идеи (раздел «Open»; правила записи — в шапке файла), `INTERNALS.md` — подробности для правок кода
-  (все константы, устройство песочницы и pandoc). В `MEMORY.md` — только то, что нужно в каждой задаче.
-- **`memory_update`** — модель правит `MEMORY.md`, `ISSUE.md`, `JOURNAL.md`, `INTERNALS.md` по разделам, без песочницы:
-  `replace` (тело раздела, заголовок остаётся), `append`/`prepend` (в конец/сразу после заголовка — свежие записи
-  `JOURNAL.md`), `create` (новый раздел: в конец файла или перед указанным). Только файлы из
-  `memory_edit_files` (`config.php`), только в корне, не символьные ссылки; заголовок уровня раздела в тексте
-  отклоняется (для нового раздела — `create`); `MEMORY.md` не больше `memory_max_bytes`, остальные — 256 КБ;
-  запись через временный файл + `rename`. Новая память попадает в системный промпт **со следующего сеанса** —
-  в текущем промпт не меняется, чтобы сервер не пересчитывал контекст.
-- Код модель по-прежнему возвращает в проект только через `sandbox_export`.
-- Тестам из `storage/tests.json` память не подмешивается: системный промпт теста ровно тот, что задан.
-
-```bash
-php bin/chat.php                                  # с памятью проекта
-php bin/chat.php --no-memory "..."                # без неё
-php bin/chat.php --root=/path/to/project "..."    # память и инструменты из /path/to/project
-```
-
-## Заметки
-
-- Системный промпт не меняется между запросами и стоит первым — Strata переиспользует уже обработанное начало контекста.
-- Память проекта (`src/Agent/ProjectMemory.php`) — постоянная часть системного промпта: тот же блок во всех запросах сеанса, поэтому переиспользование начала контекста не рвётся.
-- Размышления модели (`reasoning_content`) возвращаются в `Response::$reasoning`, но в историю не попадают.
-- Strata слушает `127.0.0.1`: из Docker-контейнера её не видно без `network_mode: host`
-  (тогда адрес тот же) или без запуска Strata на `0.0.0.0` (тогда `LOCAI_BASE_URL=http://host.docker.internal:8081`).
+- Файл и лимит — `memory_file` (`MEMORY.md`), `memory_max_bytes` (32768; `0` — не подгружать).
+- `--no-memory` — без памяти; `--root=DIR` — память из `DIR/MEMORY.md`.
+- Больше лимита — в промпт попадает начало по границе строки и пометка «память обрезана».
+- Блок памяти постоянен между запросами и идёт сразу после базового промпта, поэтому начало контекста
+  переиспользуется сервером.
+- В промпт **не** входят (модель читает их `doc_outline`/`doc_section`): `JOURNAL.md` — история правок,
+  `ISSUE.md` — открытые задачи и баги, `INTERNALS.md` — подробности для правок кода.
+- **`memory_update`** — модель правит файлы из `memory_edit_files` (`MEMORY.md`, `ISSUE.md`, `JOURNAL.md`,
+  `INTERNALS.md`) по разделам, без песочницы: `replace`, `append`/`prepend`, `create`. Только в корне, не
+  симлинки; `MEMORY.md` не больше `memory_max_bytes`, остальные — 256 КБ; запись через временный файл +
+  `rename`. Новая память попадает в промпт **со следующего сеанса**.
+- Код модель возвращает в проект только через `sandbox_export`. Тестам агента память не подмешивается.
 
 ## Песочница в Docker
 
 Нужны Docker и Docker Compose v2 (`docker compose`). Правила — в `storage/docker.json`.
 
 ```bash
-php bin/chat.php sandbox build [--php=8.3]          # собрать образ один раз (нужен интернет)
-php bin/chat.php sandbox start [--root=DIR]          # запустить; проект копируется в /tmp/workspace
-php bin/chat.php sandbox start --network=bridge      # с интернетом — если bridge разрешён в docker.json
-php bin/chat.php sandbox exec ID "php hello.php"     # любая команда внутри [--timeout=30]
-php bin/chat.php sandbox put ID path/a.php < a.php   # записать файл внутрь (до 1 МБ)
-php bin/chat.php sandbox export ID src [--dest=DIR]  # перенести из песочницы в проект (без удаления)
-php bin/chat.php sandbox list                        # с владельцем: агент (pid) или вручную
-php bin/chat.php sandbox stop ID|all
-php bin/chat.php sandbox cleanup                     # удалить осиротевшие (их агент упал)
+node cli/locai.js sandbox build [--php=8.3]          # собрать образ один раз (нужен интернет)
+node cli/locai.js sandbox start [--root=DIR]          # запустить; проект копируется в /tmp/workspace
+node cli/locai.js sandbox start --network=bridge      # с интернетом — если bridge разрешён в docker.json
+node cli/locai.js sandbox exec ID "php hello.php"     # любая команда внутри [--timeout=СЕК]
+node cli/locai.js sandbox exec ID "npm ci && npm run check" --timeout=600
+node cli/locai.js sandbox put ID path/a.php < a.php   # записать файл внутрь (до 1 МБ)
+node cli/locai.js sandbox export ID src [--dest=DIR]  # перенести из песочницы в проект (без удаления)
+node cli/locai.js sandbox list                        # с владельцем: агент (pid) или вручную
+node cli/locai.js sandbox stop ID|all
+node cli/locai.js sandbox cleanup                     # удалить осиротевшие (их агент упал)
 ```
 
-Образ `docker/php/Dockerfile`: PHP CLI, composer, sqlite3 (+ pdo_sqlite), intl, zip, bcmath, gd (freetype, jpeg, webp), ast, xml (dom, simplexml, xmlreader, xmlwriter), git, unzip, ripgrep (`rg`), **Node.js 22 + npm** (из официального образа `node:22-bookworm-slim`; для JS-проектов — `npm ci` и
-`npm run check` прямо в песочнице; `node_modules` в песочницу не копируется, поэтому `npm ci` нужна сеть `bridge`), pandoc + weasyprint + шрифты (для `pandoc_convert`; сборка падает, если пробная конвертация в html/pdf не прошла). Расширения ставятся из исходников PHP (`docker-php-ext-install`, `pecl install ast`): PHP в образе собран сам, поэтому apt-пакеты `php-gd`/`php-xml`/`php-ast` не используются — они тянули бы чужой PHP с другим `extension_dir`.
+Образ `docker/php/Dockerfile`: PHP CLI, composer, sqlite3 (+ pdo_sqlite), intl, zip, bcmath, gd (freetype,
+jpeg, webp), ast, xml (dom, simplexml, xmlreader, xmlwriter), git, unzip, ripgrep (`rg`), **Node.js 22 + npm**
+(из официального образа `node:22-bookworm-slim`), pandoc + weasyprint + шрифты (сборка падает, если пробная
+конвертация в html/pdf не прошла). В песочнице модель проверяет и PHP-, и JS-проекты (в том числе сам LocAI:
+`npm ci` — нужна сеть `bridge`, `node_modules` в песочницу не копируется; затем `npm run check`).
+Расширения PHP ставятся из исходников (`docker-php-ext-install`, `pecl install ast`): apt-пакеты
+`php-gd`/`php-xml`/`php-ast` тянули бы чужой PHP с другим `extension_dir`.
 
 Что задаёт `docker.json` (профиль `php`):
-- `php_versions` — разрешённые версии (первая — по умолчанию);
-- `memory` (1g, без swap; было 512m — мало для `npm run check`), `cpus`, `pids`;
-- `network` — сеть по умолчанию; `network_allowed` — какие сети можно выбрать. Возможны только два режима:
-  `none` (без интернета) и `bridge` (с интернетом, но видны и сервисы хоста, слушающие `0.0.0.0`; `127.0.0.1`
-  внутри контейнера — это сам контейнер). `host`, `privileged` и монтирование `docker.sock` недоступны всегда,
-  их нельзя включить ни одной настройкой. Несоответствие `network`/`network_allowed` в `docker.json` агент
-  заметит сразу при старте, а не при запуске песочницы (иначе описание `sandbox_start` обещало бы сеть,
-  которой нет);
-- `exec_timeout` — секунд на команду; `workspace` — куда копируется проект; `copy_exclude` — что не копировать;
+- `php_versions` — разрешённые версии PHP (первая — по умолчанию);
+- `memory` (1g, без swap), `cpus`, `pids`;
+- `network` — сеть по умолчанию; `network_allowed` — какие можно выбрать. Только два режима: `none` (без
+  интернета) и `bridge` (с интернетом, но видны и сервисы хоста на `0.0.0.0`; `127.0.0.1` внутри — сам
+  контейнер). `host`, `privileged`, `docker.sock` недоступны всегда. Несоответствие `network`/`network_allowed`
+  агент заметит при старте;
+- `exec_timeout` (120 с) / `exec_timeout_max` (600 с) — таймаут команды по умолчанию / потолок;
+  `workspace` — куда копируется проект; `copy_exclude` — что не копировать;
 - `max_containers` — сколько песочниц одновременно (2).
 
 `docker-compose.yml` собирает агент (файлы — в `storage/sandboxes/ID/`), модель его не пишет. Всегда:
-пользователь `sandbox` (не root), `cap_drop: ALL`, `no-new-privileges`, проект подключён только для чтения
-в `/project` и скопирован в `/tmp/workspace` — правки внутри не трогают файлы на хосте.
-Песочницы находятся по меткам `locai.*`, поэтому `list`/`stop` работают из любого запуска.
+пользователь `sandbox` (не root), `cap_drop: ALL`, `no-new-privileges`, проект только для чтения в `/project`
+и скопирован в `/tmp/workspace` — правки внутри не трогают файлы на хосте. Песочницы находятся по меткам
+`locai.*`, поэтому `list`/`stop` работают из любого запуска.
 
 ### Песочница как инструменты модели
 
@@ -431,13 +336,13 @@ php bin/chat.php sandbox cleanup                     # удалить осиро
 - не переносятся `export_exclude` (`.git`, `node_modules`, `vendor`); лимиты — `export_max_files` (300)
   и `export_max_bytes` (10 МБ) в `docker.json`;
 - замена атомарная, права заменяемого файла сохраняются; одинаковые файлы не перезаписываются;
-- вручную: `php bin/chat.php sandbox export ID PATH [--dest=DIR]`.
+- вручную: `node cli/locai.js sandbox export ID PATH [--dest=DIR]`.
 
 Если при запуске песочницы какие-то файлы проекта не скопировались (нет прав на чтение у пользователя
 песочницы, uid 1000), это выводится предупреждением — и модели, и в консоль.
 
 - `id` можно не указывать, если песочница одна. Модель управляет только песочницами своего сеанса.
-- `timeout` — до `exec_timeout_max` (120 с) из `docker.json`.
+- `timeout` — по умолчанию `exec_timeout` (120 с), не больше `exec_timeout_max` (600 с) из `docker.json`.
 - Песочницы сеанса останавливаются при любом выходе: `/exit`, конец ввода, ошибка, Ctrl+C, SIGTERM.
 - Если агент всё же умер, не остановив песочницу (`kill -9`, сбой), её удалит следующий запуск чата
   (или `sandbox cleanup`): у песочниц агента есть метка с pid владельца. Ручные (`sandbox start`) не трогаются.
@@ -449,12 +354,9 @@ php bin/chat.php sandbox cleanup                     # удалить осиро
 Прогон заданий из `storage/tests.json` на настоящей модели с автоматической проверкой результата.
 
 ```bash
-php test/project_memory.php                      # офлайн-тесты (без модели и Docker): память проекта
-php test/sandbox_network.php                     # ...и правила сетей песочницы
-php bin/chat.php test --list                     # список тестов
-php bin/chat.php test                            # все
-php bin/chat.php test sandbox_fib search_class   # выбранные
-node cli/locai.js test sandbox_fib search_class  # то же в Node-версии (make node-test NAMES="...")
+node cli/locai.js test --list                     # список тестов
+node cli/locai.js test                            # все (make test)
+node cli/locai.js test sandbox_fib search_class   # выбранные (make test NAMES="...")
 ```
 
 Каждый тест — новый агент с чистой историей. Тесты с `"requires": ["sandbox"]` пропускаются, если Docker
@@ -504,3 +406,23 @@ node cli/locai.js test sandbox_fib search_class  # то же в Node-верси�
 - `files_unchanged` — файлы проекта не изменились.
 - `files_contain` — `{путь: строка}`: файл проекта после теста содержит строку (проверка переноса).
 - `files_exist` — файлы проекта после теста на месте (проверка «не удалил»).
+
+## Тесты кода
+
+```bash
+make check                      # npm run check: tsc по JSDoc + node --test "spec/**/*.test.js"
+make golden                     # обновить эталоны spec/golden/ (после намеренной правки текстов для модели)
+```
+
+Модель, Docker и pandoc для них не нужны: `spec/helpers/mock-llm.js` — имитация сервера модели,
+`spec/fixtures/fake-docker.js` и `fake-pandoc.js` — подставные программы. **Эталоны** `spec/golden/*.json`
+закрепляют то, что видит модель (системный промпт, описания инструментов, подсказки, ответы, вызовы docker):
+случайная правка текста ломает тест; намеренная — `make golden`, и diff эталонов идёт в коммит.
+
+## Заметки
+
+- Системный промпт не меняется между запросами и стоит первым — Strata переиспользует обработанное начало
+  контекста. Память проекта — его постоянная часть.
+- Размышления модели (`reasoning_content`) возвращаются в `Response.reasoning`, но в историю не попадают.
+- Strata слушает `127.0.0.1`: из Docker-контейнера её не видно без `network_mode: host` или запуска Strata на
+  `0.0.0.0` (тогда `LOCAI_BASE_URL=http://host.docker.internal:8081`).

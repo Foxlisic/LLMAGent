@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Подставной docker для тестов песочницы (PHP и Node): без демона, но с состоянием.
+// Подставной docker для тестов песочницы: без демона, но с состоянием.
 //
 // Состояние — папка FAKE_DOCKER_STATE: state.json (контейнеры, образы) и fs/<контейнер>/ — файловая система
 // контейнера: /project → смонтированный проект (только чтение не эмулируется), остальное — внутри fs/.
-// Каждый вызов пишется строкой JSON в FAKE_DOCKER_STATE/log.jsonl (argv + stdin), чтобы сравнивать PHP и Node.
+// Каждый вызов пишется строкой JSON в FAKE_DOCKER_STATE/log.jsonl (argv + stdin), для эталонов (spec/golden/).
 //
 // Поддержано ровно то, что вызывает SandboxManager: version, image inspect, build, compose up/down,
 // ps -aq --filter label=…, inspect, rm -f, exec [-i] [-w DIR] CONTAINER cmd…

@@ -11,6 +11,15 @@
 
 ## 2026-12-04
 
+- **PHP-версия агента удалена (step28), перенос на Node.js завершён.** Удалены `bin/`, `src/`, `test/`,
+  `bootstrap.php`, `config.php`. Сверка с PHP заменена эталонами `spec/golden/*.json` (записаны, пока Node совпадал
+  с PHP; `make golden` — обновить после намеренной правки текстов для модели). Тексты для модели про
+  `php bin/chat.php`/`config.php` → `node cli/locai.js`/`storage/config.json`. Makefile — на `node cli/locai.js`
+  (`install`, `check`, `golden`, `pandoc-check`). README, MEMORY, INTERNALS, ISSUE — под Node. Таймаут команды в
+  песочнице: 120 с по умолчанию, до 600 (`npm ci && npm run check` не укладывался в 30). Проверено:
+  `npm run check` (tsc + 131 тест), эталоны стабильны при `LC_ALL=C`, патч на чистой копии. Подробно:
+  `doc/step28-remove-php.md`.
+
 - **Песочница: rg и 1g (step27).** `npm run check` проекта в песочнице упал на двух тестах `search`: в образе не было
   `rg`. Добавлен `ripgrep` (проверка на сборке), память профиля — 1g (для `npm run check`), подсказка модели
   упоминает rg (PHP и Node одинаково). Тесты `search` пропускаются, если `rg` нет. Проверено: `npm run check`

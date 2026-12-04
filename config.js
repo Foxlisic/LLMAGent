@@ -1,7 +1,6 @@
 // @ts-check
 // Настройки агента (Node.js) живут в storage/config.json; здесь — их схема (тип, значение по умолчанию,
-// пояснение: в JSON нет комментариев) и загрузчик. Пока PHP-версия жива, у неё свой config.php —
-// значения нужно менять в обоих местах (ключи сверяет spec/config.test.js).
+// пояснение: в JSON нет комментариев) и загрузчик.
 //
 // Модели (адреса, ключи, параметры) — в storage/llm.json; выбранная — поле "model" в storage/config.json
 // (его читает и пишет ModelRegistry, `llm use NAME`). Переменные LOCAI_BASE_URL / LOCAI_MODEL /
@@ -115,7 +114,7 @@ export function resolveSettings(file = SETTINGS_FILE, env = process.env) {
 /**
  * Настройки агента: значения из storage/config.json поверх значений по умолчанию + пути к файлам
  * данных. Возвращает свежий объект — вызывающий может его менять (ModelRegistry.apply, флаги CLI).
- * Ключи совпадают с config.php (секция pandoc — вложенный объект, как там).
+ * Настройки pandoc_* собраны во вложенный объект pandoc.
  * @param {object} [opt]
  * @param {string} [opt.file]
  * @param {Record<string, string|undefined>} [opt.env]

@@ -1,0 +1,88 @@
+{
+  "out": [
+    {
+      "call": "sandbox_exec {\"command\":\"ls\"}",
+      "result": "Ошибка: Песочница не запущена — сначала вызови sandbox_start\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type, sandbox_start, sandbox_stop, sandbox_put_file, sandbox_run, sandbox_export."
+    },
+    {
+      "call": "sandbox_start {}",
+      "result": "Песочница ID запущена: PHP 8.3, сеть: none. Сети нет: composer require/install, npm install/ci, curl, apt работать не будут. Копия проекта — в /tmp/workspace (рабочая папка команд). Выполняй команды через sandbox_exec(id=\"ID\", command=\"...\").\nВнимание: при копировании: tar: some links in this archive could lead outside the folder it is unpacked into. Each is saved as a plain file that holds its target, and the rest is unpacked as usual. Leave them as files if the archive came from someone else: a later write to such a link can overwrite files anywhere. If you made this archive yourself and need the links, ask the person you are working for.; tar: saved as a file: \"link_dir\""
+    },
+    {
+      "call": "sandbox_start {}",
+      "result": "Песочница ID уже запущена (PHP 8.3, сеть: none) — используй её. Чтобы запустить с другими параметрами, сначала останови её."
+    },
+    {
+      "call": "sandbox_exec {\"command\":\"cat src/a.php && echo err >&2 && exit 3\"}",
+      "result": "Код выхода: 3\n--- stderr ---\nerr\n--- stdout ---\n<?php echo 1;"
+    },
+    {
+      "call": "sandbox_put_file {\"path\":\"new/b.php\",\"content\":\"<?php echo \\\"🦔\\\";\"}",
+      "result": "Файл new/b.php записан в песочнице ID (18 байт)."
+    },
+    {
+      "call": "sandbox_exec {\"command\":\"cat new/b.php; ls -a\"}",
+      "result": "Код выхода: 0\n--- stdout ---\n<?php echo \"🦔\";.\n..\nlink_dir\nnew\nsrc"
+    },
+    {
+      "call": "sandbox_put_file {\"path\":\"src/a.php\",\"content\":\"<?php echo 2;\"}",
+      "result": "Файл src/a.php записан в песочнице ID (13 байт)."
+    },
+    {
+      "call": "sandbox_run {\"code\":\"<?php echo \\\"run\\\";\",\"filename\":\"r.php\",\"command\":\"cat r.php\"}",
+      "result": "Выполнено в песочнице ID (файл r.php остался в ней). Команда: cat r.php\nКод выхода: 0\n--- stdout ---\n<?php echo \"run\";"
+    },
+    {
+      "call": "sandbox_export {\"path\":\"src\"}",
+      "result": "Перенесено в проект: добавлено 0, заменено 1, без изменений 0 (13 Б).\n~ src/a.php\nНе переносились: .git, node_modules, vendor. Удаление не выполняется: если какие-то файлы проекта больше не нужны, перечисли их пользователю в ответе."
+    },
+    {
+      "call": "sandbox_export {\"path\":\"/tmp/workspace/new\",\"dest\":\"out\"}",
+      "result": "Перенесено в проект: добавлено 1, заменено 0, без изменений 0 (18 Б).\n+ out/b.php\nНе переносились: .git, node_modules, vendor. Удаление не выполняется: если какие-то файлы проекта больше не нужны, перечисли их пользователю в ответе."
+    },
+    {
+      "call": "sandbox_export {\"path\":\"src\"}",
+      "result": "Перенесено в проект: добавлено 0, заменено 0, без изменений 1 (0 Б).\nФайлы в проекте уже совпадают с песочницей.\nНе переносились: .git, node_modules, vendor. Удаление не выполняется: если какие-то файлы проекта больше не нужны, перечисли их пользователю в ответе."
+    },
+    {
+      "call": "sandbox_export {\"path\":\"../etc\"}",
+      "result": "Ошибка: Недопустимый путь в песочнице (выход за пределы через ..): ../etc\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type, sandbox_start, sandbox_exec, sandbox_stop, sandbox_put_file, sandbox_run."
+    },
+    {
+      "call": "sandbox_export {\"path\":\"link_dir/x.php\"}",
+      "result": "Ошибка: Нет такого файла или папки в песочнице: link_dir/x.php (find: './link_dir/x.php': Not a directory)\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type, sandbox_start, sandbox_exec, sandbox_stop, sandbox_put_file, sandbox_run."
+    },
+    {
+      "call": "sandbox_export {\"path\":\"/etc/passwd\"}",
+      "result": "Ошибка: Переносить можно только из /tmp/workspace: /etc/passwd\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type, sandbox_start, sandbox_exec, sandbox_stop, sandbox_put_file, sandbox_run."
+    },
+    {
+      "call": "sandbox_exec {\"id\":\"ffffff\",\"command\":\"ls\"}",
+      "result": "Ошибка: Песочница ID не из этого сеанса. Твои: ID\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type, sandbox_start, sandbox_stop, sandbox_put_file, sandbox_run, sandbox_export."
+    },
+    {
+      "call": "sandbox_stop {}",
+      "result": "Песочница ID остановлена, изменения в ней удалены."
+    },
+    {
+      "call": "sandbox_exec {\"command\":\"ls\"}",
+      "result": "Ошибка: Песочница не запущена — сначала вызови sandbox_start\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type, sandbox_start, sandbox_stop, sandbox_put_file, sandbox_run, sandbox_export."
+    }
+  ],
+  "log": [
+    "Запускаю locai-sb-ID (locai/php-sandbox:8.3, сеть: none)...",
+    "Копирую проект в /tmp/workspace...",
+    "Внимание: при копировании: tar: some links in this archive could lead outside the folder it is unpacked into. Each is saved as a plain file that holds its target, and the rest is unpacked as usual. Leave them as files if the archive came from someone else: a later write to such a link can overwrite files anywhere. If you made this archive yourself and need the links, ask the person you are working for.; tar: saved as a file: \"link_dir\"",
+    "Песочница ID запущена",
+    "В проект перенесено: +0, ~1 (src)",
+    "В проект перенесено: +1, ~0 (/tmp/workspace/new)",
+    "В проект перенесено: +0, ~0 (src)",
+    "Песочница ID остановлена"
+  ],
+  "files": [
+    ".git/HEAD: ref",
+    "link_dir -> link",
+    "out/b.php: <?php echo \"🦔\";",
+    "src/a.php: <?php echo 2;"
+  ]
+}

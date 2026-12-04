@@ -2,7 +2,7 @@
 // Вывод консольной версии: разбор аргументов, размышления тусклым цветом, строка статистики.
 
 /**
- * --flag / --flag=value → flags, остальное → args (как в bin/chat.php).
+ * --flag / --flag=value → flags, остальное → args.
  * @param {string[]} argv
  * @returns {{flags: Record<string, string|true>, args: string[]}}
  */

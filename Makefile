@@ -1,6 +1,6 @@
-# LocAI — быстрый доступ к частым командам `php bin/chat.php`.
+# LocAI — быстрый доступ к частым командам `node cli/locai.js` (Node.js 22+, зависимости — make install).
 #
-#   make                      диалог (то же, что php bin/chat.php)
+#   make                      диалог (то же, что node cli/locai.js)
 #   make tools                список инструментов; редактирование: make tool-edit NAME=search
 #   make help                 все цели и переменные
 #
@@ -14,10 +14,11 @@
 #   CMD="команда"            команда внутри песочницы (sandbox-exec)
 #   NAMES="a b"              имена тестов (test)
 #   PHP=8.3 NET=bridge       версия PHP и сеть песочницы (sandbox-build, sandbox-up)
+#   TIMEOUT=сек              таймаут команды в песочнице (sandbox-exec; по умолчанию из docker.json)
 #   OUT=папка                куда положить архив (pack), по умолчанию — папка выше проекта
 
 SHELL     := /bin/sh
-CHAT      := php bin/chat.php
+CHAT      := node cli/locai.js
 Q         ?=
 MODEL     ?=
 ROOT      ?=
@@ -29,6 +30,7 @@ CMD       ?=
 NAMES     ?=
 PHP       ?=
 NET       ?=
+TIMEOUT   ?=
 OUT       ?= ..
 
 # флаги диалога из переменных
@@ -101,7 +103,7 @@ sandbox-up: ## запустить песочницу: make sandbox-up [PHP=8.3] 
 sandbox-exec: ## команда внутри: make sandbox-exec ID=abc123 CMD="php -v"
 	$(if $(ID),,$(error укажите id: make sandbox-exec ID=abc123 CMD="php -v"))
 	$(if $(CMD),,$(error укажите команду: make sandbox-exec ID=abc123 CMD="php -v"))
-	$(CHAT) sandbox exec $(ID) "$(CMD)"
+	$(CHAT) sandbox exec $(ID) "$(CMD)" $(if $(TIMEOUT),--timeout=$(TIMEOUT))
 
 sandbox-export: ## перенести в проект: make sandbox-export ID=abc123 SRC=src/X.php [DEST=src/X.php]
 	$(if $(ID),,$(error укажите id: make sandbox-export ID=abc123 SRC=src/X.php))
@@ -115,10 +117,24 @@ sandbox-stop: ## остановить: make sandbox-stop ID=abc123   (или ID=
 sandbox-cleanup: ## удалить осиротевшие песочницы (от умерших процессов)
 	$(CHAT) sandbox cleanup
 
+# --- документы (pandoc) -----------------------------------------------------------
+.PHONY: pandoc-check
+pandoc-check: ## готов ли pandoc_convert: режим, образ, версии pandoc и PDF-движка, стили, форматы
+	$(CHAT) pandoc check
+
 # --- тесты и проверка -----------------------------------------------------------
-.PHONY: test test-list test-chat offline lint check all
-test: ## тесты агента на модели: make test [NAMES="chat_basic llm_tools"]
-	$(CHAT) test $(NAMES)
+.PHONY: install check golden test test-list test-chat all
+install: ## зависимости: npm ci (нужен Node.js 22+)
+	npm ci
+
+check: ## проверка кода: типы (tsc по JSDoc) + тесты spec/ (без модели и Docker)
+	npm run check
+
+golden: ## обновить эталоны spec/golden/ после намеренной правки текстов для модели (смотри git diff!)
+	UPDATE_GOLDEN=1 npm test
+
+test: ## тесты агента на модели: make test [NAMES="chat_basic search_class"] [MODEL=имя]
+	$(CHAT) test $(if $(MODEL),--model=$(MODEL)) $(NAMES)
 
 test-list: ## список тестов из storage/tests.json
 	$(CHAT) test --list
@@ -127,33 +143,7 @@ test-chat: ## один тест: make test-chat NAME=chat_basic
 	$(if $(NAME),,$(error укажите тест: make test-chat NAME=chat_basic))
 	$(CHAT) test $(NAME)
 
-offline: ## офлайн-тесты кода (без модели и Docker)
-	php test/project_memory.php && php test/sandbox_network.php && php test/context_compaction.php && php test/chat_folding.php && php test/pandoc_tool.php && php test/pandoc_docker.php && php test/memory_tool.php
-
-lint: ## проверка синтаксиса PHP (php -l по src, bin, test, конфигам)
-	@fail=0; \
-	for f in bootstrap.php config.php bin/chat.php $$(find src bin test -name '*.php'); do \
-		php -l "$$f" > /dev/null || { echo "SYNTAX $$f"; fail=1; }; \
-	done; \
-	if [ $$fail -eq 0 ]; then echo "lint: OK"; else exit 1; fi
-
-check: lint offline ## lint + офлайн-тесты (PHP)
-
-# --- Node.js (перенос с PHP идёт по шагам; ядро в lib/, консоль — cli/locai.js) ---
-.PHONY: node-install node-check node-chat node-test
-node-install: ## Node: зависимости (npm ci, нужен Node 22+)
-	npm ci
-
-node-check: ## Node: проверка типов (tsc по JSDoc) + тесты spec/ (без модели и Docker)
-	npm run check
-
-node-chat: ## Node: агент — диалог или один вопрос: make node-chat [Q="вопрос"] [MODEL=имя]
-	node cli/locai.js $(if $(MODEL),--model=$(MODEL)) $(if $(Q),"$(Q)")
-
-node-test: ## Node: тесты агента на модели: make node-test [NAMES="chat_basic search_class"] [MODEL=имя]
-	node cli/locai.js test $(if $(MODEL),--model=$(MODEL)) $(NAMES)
-
-all: lint offline test ## lint + офлайн-тесты + тесты агента на модели
+all: check test ## проверка кода + тесты агента на модели
 
 # --- служебное ------------------------------------------------------------------
 .PHONY: clean help _targets pack
@@ -190,9 +180,9 @@ _targets:
 help: _targets
 	@echo ''
 	@echo ' Переменные: Q="вопрос" MODEL=имя ROOT=/путь NAME=имя ID=песочница'
-	@echo '             CMD="команда" NAMES="тесты" PHP=8.3 NET=bridge SRC=путь DEST=путь OUT=папка'
+	@echo '             CMD="команда" NAMES="тесты" PHP=8.3 NET=bridge TIMEOUT=сек SRC=путь DEST=путь OUT=папка'
 	@echo ''
 	@echo ' Примеры: make | make once Q="Привет" | make llm-use NAME=ollama |'
 	@echo '          make tool-edit NAME=search | make sandbox-up |'
-	@echo '          make sandbox-exec ID=abc CMD="php -v" | make test NAMES="chat_basic" | make offline'
+	@echo '          make sandbox-exec ID=abc CMD="php -v && node -v" | make test NAMES="chat_basic" | make check'
 	@echo '          make pack | make pack OUT=~/Downloads'

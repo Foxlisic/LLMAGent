@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * node cli/locai.js pandoc check — готов ли pandoc_convert там, где pandoc реально вызывается
- * (как src/Cli/PandocCommand.php).
+ *
  *
  * Режим docker (по умолчанию): есть ли docker, собран ли образ песочницы, версии pandoc и PDF-движка
  * внутри образа. Режим host: pandoc и движок в PATH хоста. Плюс стили и итоговые форматы — то же, что

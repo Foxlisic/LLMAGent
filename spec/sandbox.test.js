@@ -1,5 +1,5 @@
-// Песочница без Docker-демона: подставной docker (spec/fixtures/fake-docker.js). Перенос test/sandbox_network.php
-// и проверки того, что сверкой с PHP не покрыто: отказы, лимиты, осиротевшие песочницы, выход, консоль.
+// Песочница без Docker-демона: подставной docker (spec/fixtures/fake-docker.js). Правила сетей профиля
+// и то, что эталон (sandbox-golden.test.js) не покрывает: отказы, лимиты, осиротевшие песочницы, выход, консоль.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -11,7 +11,6 @@ import { ProjectExporter, SandboxError, SandboxManager, copyWarnings, normalize,
 import { SandboxTools } from '../lib/tools/sandbox-tools.js';
 import { ToolRegistry, ToolRunner } from '../lib/tools/index.js';
 import { fakeDocker } from './helpers/fake-docker.js';
-import { HAS_PHP, php } from './helpers/php.js';
 import { tmpDir } from './helpers/tmp.js';
 
 const cfg = loadConfig({ env: {} });
@@ -188,12 +187,6 @@ test('осиротевшие песочницы: владелец умер — �
     assert.equal(processAlive(process.pid), true, 'процесс node — живой владелец (не только php)');
     assert.equal(processAlive(2_000_000_000), false);
     assert.equal(await m.stopAll(), 2);
-});
-
-test('PHP-очистка не трогает песочницы живого Node-сеанса', { skip: !HAS_PHP && 'нет php' }, () => {
-    const alive = php(`$m = new ReflectionMethod(LocAI\\Sandbox\\SandboxManager::class, 'processAlive');
-        echo json_encode([$m->invoke(null, ${process.pid}), $m->invoke(null, 2000000000)]);`);
-    assert.deepEqual(alive, [true, false]);
 });
 
 test('SandboxTools.shutdown останавливает только песочницы своего сеанса; sandbox_run — разовая', async (t) => {

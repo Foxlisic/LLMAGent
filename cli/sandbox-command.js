@@ -49,7 +49,7 @@ export class SandboxCommand {
     _usage() {
         this._w('node cli/locai.js sandbox build [--php=8.3]                    собрать образ\n'
             + 'node cli/locai.js sandbox start [--php=] [--network=] [--root=]  запустить, проект копируется в /tmp/workspace\n'
-            + 'node cli/locai.js sandbox exec ID "команда" [--timeout=30]       выполнить команду внутри\n'
+            + 'node cli/locai.js sandbox exec ID "команда" [--timeout=СЕК]      выполнить команду внутри\n'
             + 'node cli/locai.js sandbox put ID PATH < файл                    записать файл внутрь (путь от /tmp/workspace)\n'
             + 'node cli/locai.js sandbox export ID PATH [--dest=DIR]           перенести файл/папку в проект (без удаления)\n'
             + 'node cli/locai.js sandbox list                                  запущенные песочницы\n'

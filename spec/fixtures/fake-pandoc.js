@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Подставной pandoc / PDF-движок для тестов pandoc_convert (PHP и Node): `fake-pandoc.js ИМЯ аргументы…`.
+// Подставной pandoc / PDF-движок для тестов pandoc_convert: `fake-pandoc.js ИМЯ аргументы…`.
 //
 // --version → «ИМЯ 9.99». Иначе пишет argv строкой JSON в FAKE_PANDOC_LOG и создаёт файл --output с
 // формат/стили/исходник (по нему видно, что дошло до pandoc). FAKE_PANDOC_FAIL=1 — ошибка (код 2),

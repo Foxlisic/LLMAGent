@@ -1,6 +1,6 @@
-# Песочница для PHP: CLI + composer + sqlite + Node.js/npm + pandoc (конвертация .md в PDF/HTML; этот же образ
-# запускает pandoc_convert одноразовым контейнером — PandocTools, pandoc.mode = docker).
-# Собирается один раз: node cli/locai.js sandbox build [--php=8.3] (или php bin/chat.php sandbox build)
+# Песочница: PHP CLI + composer + sqlite + Node.js/npm + ripgrep + pandoc (конвертация .md в PDF/HTML; этот же образ
+# запускает pandoc_convert одноразовым контейнером — PandocTools, pandoc_mode = docker).
+# Собирается один раз: node cli/locai.js sandbox build [--php=8.3] (make sandbox-build)
 
 ARG PHP_VERSION=8.3
 # Node.js — для JS-проектов в песочнице (в том числе самого LocAI: npm ci && npm run check).
@@ -26,7 +26,7 @@ FROM php:${PHP_VERSION}-cli
 # (trixie: pandoc 3.1.11, weasyprint 62.3; bookworm: 2.17 и 57.2). weasyprint — python-пакет,
 # он тянет python3; fonts-* (URW, Liberation) — чтобы weasyprint было чем рисовать текст
 # (без шрифтов PDF выходит пустым). Это осознанное утяжеление образа. Если PDF-движок
-# не нужен, убери weasyprint и fonts-* и укажи в config.php pandoc.pdf_engine = ''
+# не нужен, убери weasyprint и fonts-* и укажи в storage/config.json "pandoc_pdf_engine": ""
 # (тогда pandoc сам выберет движок; для PDF ему понадобится texlive-xetex/texlive-latex).
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \

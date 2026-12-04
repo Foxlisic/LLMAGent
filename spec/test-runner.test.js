@@ -1,5 +1,6 @@
 // Тесты агента на модели (TestRunner, команда test): на имитации модели и подставном docker.
-// Сверка с PHP: одни и те же тесты и ответы модели → одинаковые результаты, проверки, ход прогона и запросы.
+// Эталон (записан, когда Node совпадал с PHP): одни и те же тесты и ответы модели → те же результаты,
+// проверки, ход прогона и запросы к модели.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -14,7 +15,7 @@ import { ToolRegistry } from '../lib/tools/index.js';
 import { TestCommand } from '../cli/test-command.js';
 import { fakeDocker } from './helpers/fake-docker.js';
 import { delta, startMockLlm } from './helpers/mock-llm.js';
-import { HAS_PHP, phpAsync } from './helpers/php.js';
+import { golden } from './helpers/golden.js';
 import { tmpDir } from './helpers/tmp.js';
 
 const CLI = fileURLToPath(new URL('../cli/locai.js', import.meta.url));
@@ -57,8 +58,9 @@ const CASES = [
             tool('sandbox_export', { path: 'src' }), answer('Готово')],
     },
     {
-        test: { name: 'tool_limit', description: 'лимит шагов теста', prompt: 'Что в папке?', max_tool_steps: 1, expect: { tools_called: ['list_dir'] } },
-        script: () => [tool('list_dir', { path: '.' }), answer('итог')],
+        test: { name: 'tool_limit', description: 'лимит шагов теста', prompt: 'Что в x.txt?', max_tool_steps: 1, files: { 'x.txt': 'икс\n' },
+            expect: { tools_called: ['head_file'] } },
+        script: () => [tool('head_file', { path: 'x.txt' }), answer('итог')],
     },
     {
         test: { name: 'llm_error', description: 'сервер упал', prompt: 'Привет', expect: { answer_contains: ['x'] } },
@@ -77,40 +79,22 @@ function norm(s) {
         .replace(/locai-(docker|sbproj)-\w+/g, 'TMP').replace(/за \d+\.\d с/g, 'за T с');
 }
 
-test('TestRunner: те же результаты, проверки, ход прогона и запросы к модели, что у PHP', { skip: HAS_PHP ? false : 'нет php' }, async (t) => {
-    const run = async (lang) => {
-        const dock = fakeDocker(t);
-        callNo = 0;
-        for (const c of CASES) llm.queue.push(...c.script());
-        const from = llm.requests.length;
-        let res;
-        if (lang === 'php') {
-            res = await phpAsync(`$config = array_merge($config, json_decode((string) getenv('CFG'), true));
-                $client = new LocAI\\Llm\\Client($config);
-                $registry = new LocAI\\Tools\\ToolRegistry($config['tools_file'], $config['allowed_commands']);
-                $ev = [];
-                $runner = new LocAI\\Testing\\TestRunner($config, $client, $registry, ${JSON.stringify(ROOT)}, function ($k, $s) use (&$ev) { $ev[] = [$k, $s]; });
-                $res = [];
-                foreach (json_decode((string) getenv('TESTS'), true) as $test) { $res[] = $runner->run($test, null); }
-                echo json_encode(['res' => $res, 'ev' => $ev], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);`,
-            { ...dock.env, CFG: JSON.stringify({ base_url: llm.url, model: 'mock', proxy: null, api_key: null, sandbox_dir: dock.sandboxDir }),
-                TESTS: JSON.stringify(CASES.map((c) => c.test)) });
-        } else {
-            const cfg = settings(dock.sandboxDir);
-            const ev = [];
-            const runner = new TestRunner(cfg, new Client(cfg), new ToolRegistry(cfg.tools_file, cfg.allowed_commands), ROOT, (k, s) => ev.push([k, s]));
-            res = { res: [], ev };
-            for (const c of CASES) res.res.push(await runner.run(c.test, null));
-        }
-        assert.deepEqual(dock.containers(), {}, `${lang}: песочницы теста остановлены`);
-        return {
-            res: res.res.map(({ seconds, ...r }) => JSON.parse(norm(JSON.stringify(r)))),
-            ev: res.ev.map(([k, s]) => [k, norm(s)]),
-            requests: llm.requests.slice(from).map((r) => JSON.parse(norm(JSON.stringify({ messages: r.body.messages, tools: (r.body.tools ?? []).map((x) => x.function.name), temperature: r.body.temperature })))),
-        };
+test('TestRunner: результаты, проверки, ход прогона и запросы к модели — как в эталоне', async (t) => {
+    const dock = fakeDocker(t);
+    callNo = 0;
+    for (const c of CASES) llm.queue.push(...c.script());
+    const from = llm.requests.length;
+    const cfg = settings(dock.sandboxDir);
+    const ev = [];
+    const runner = new TestRunner(cfg, new Client(cfg), new ToolRegistry(cfg.tools_file, cfg.allowed_commands), ROOT, (k, s) => ev.push([k, s]));
+    const results = [];
+    for (const c of CASES) results.push(await runner.run(c.test, null));
+    assert.deepEqual(dock.containers(), {}, 'песочницы теста остановлены');
+    const N = {
+        res: results.map(({ seconds, ...r }) => JSON.parse(norm(JSON.stringify(r)))),
+        ev: ev.map(([k, s]) => [k, norm(s)]),
+        requests: llm.requests.slice(from).map((r) => JSON.parse(norm(JSON.stringify({ messages: r.body.messages, tools: (r.body.tools ?? []).map((x) => x.function.name), temperature: r.body.temperature })))),
     };
-    const P = await run('php');
-    const N = await run('node');
 
     // Сценарий должен реально проходить так, как задумано
     assert.deepEqual(N.res.map((r) => r.status), ['pass', 'fail', 'fail', 'pass', 'fail']);
@@ -129,9 +113,7 @@ test('TestRunner: те же результаты, проверки, ход пр�
     assert.equal(N.requests[1].temperature, 0.1, 'свои параметры генерации');
     assert.deepEqual(N.requests.filter((r) => r.tools.length === 0).length, 1, 'после лимита шагов — запрос без инструментов');
 
-    assert.deepEqual(N.res, P.res, 'результаты тестов');
-    assert.deepEqual(N.ev, P.ev, 'ход прогона');
-    assert.deepEqual(N.requests, P.requests, 'запросы к модели');
+    golden('test-runner', N);
 });
 
 test('нет Docker — тесты с requires: sandbox пропускаются; временный проект удалён; ошибки tests.json', async (t) => {

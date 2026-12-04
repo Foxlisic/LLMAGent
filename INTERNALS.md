@@ -1,50 +1,55 @@
 # INTERNALS.md — details for editing the code (not in the system prompt)
 
 Moved out of `MEMORY.md` to keep the prompt small. Read with `doc_outline INTERNALS.md` / `doc_section`
-when you change the corresponding part. Values here may lag behind the code — the code and `config.php`
-/ `storage/*.json` are the source of truth; fix this file with `memory_update` if you notice a mismatch.
+when you change the corresponding part. Values here may lag behind the code — the code (`config.js` →
+`SETTINGS`) and `storage/*.json` are the source of truth; fix this file with `memory_update` if you notice a mismatch.
 
 ## Constants and limits
 
-- `config.php`: `connect_timeout` 5 / `timeout` 600 s · `context_tokens` 128000, `context_fill` 0.8 (`llm.json`
-  wins) · `proxy` `''` — SOCKS5 only (`socks5`/`socks5h`/`host:port`); priority `LOCAI_PROXY` > model `proxy` in
-  `llm.json` > `config.php`; `127.0.0.1`/`localhost`/`::1` bypass the proxy · `tool_timeout` 20 s ·
-  `max_tool_steps` 64 rounds/question (`BaseAgent` default 8) · `tools_root` = `LOCAI_TOOLS_ROOT`|`getcwd()`,
-  `--root` overrides.
+- Settings (`storage/config.json`, schema and defaults in `config.js` → `SETTINGS`; `node cli/locai.js config`):
+  `connect_timeout` 5 / `timeout` 600 s · `context_tokens` 128000, `context_fill` 0.8 (`llm.json` wins) · `proxy`
+  `''` — SOCKS5 only (`socks5`/`socks5h`/`host:port`); priority `LOCAI_PROXY` > model `proxy` in `llm.json` >
+  `config.json`; `127.0.0.1`/`localhost`/`::1` bypass the proxy; the password is masked everywhere (`user:***`) ·
+  `tool_timeout` 20 s · `max_tool_steps` 64 rounds/question (`BaseAgent` default 8) · `tools_root` =
+  `LOCAI_TOOLS_ROOT` | `process.cwd()`, `--root` overrides. Unknown key / wrong type → startup error listing all
+  problems. Flat `pandoc_*` keys in JSON → nested `pandoc` in `loadConfig()`; `"model"` belongs to `ModelRegistry`.
 - Context: `chat_fold_at` 0.6 / `chat_fold_to` 0.3 of the limit, `chat_keep_turns` 2, `chat_fold_llm` true
   (`ChatFolder`: `INDEX_MAX_LINES` 60, `NOTES_MAX_CHARS` 3000, `SUMMARY_MAX_CHARS` 2500, `TRANSCRIPT_MAX_CHARS`
-  16000; `BaseAgent::READ_CHUNK` 6000) · `compact_tool_chars` 2000 (0 = off; `ContextCompactor::ARG_MAX_CHARS` 300)
-  · `BaseAgent`: `TOOL_RESERVE_TOKENS` 2000, `charsPerToken` 3.0 calibrated 1.5…6.0 by `usage.prompt_tokens`,
+  16000; `base-agent.js` `READ_CHUNK` 6000) · `compact_tool_chars` 2000 (0 = off; `compactor.js` `ARG_MAX_CHARS` 300)
+  · `base-agent.js`: `TOOL_RESERVE_TOKENS` 2000, `charsPerToken` 3.0 calibrated 1.5…6.0 by `usage.prompt_tokens`,
   `LIMIT_NOTES` = "tools are closed" text for `steps`/`context` limits.
 - Memory: `memory_file` `MEMORY.md`, `memory_max_bytes` 32768 (0 = off; also the `memory_update` cap for
-  MEMORY.md, other files 256 KiB) · `memory_edit_files` MEMORY.md ISSUE.md JOURNAL.md.
-- Tools: `allowed_commands` `rg cat head tail wc ls file` (read-only) · `ToolRegistry::DEFAULT_MAX_OUTPUT` 8000
+  MEMORY.md, other files 256 KiB) · `memory_edit_files` MEMORY.md ISSUE.md JOURNAL.md INTERNALS.md.
+- Tools: `allowed_commands` `rg cat head tail wc ls file` (read-only) · `registry.js` `DEFAULT_MAX_OUTPUT` 8000
   chars, truncation at a line boundary + «Сузь запрос» · `read_file` `max_file_bytes` 32768 · name
   `^[a-z][a-z0-9_]{1,40}$`, `max_output_chars >= 100`, `command` xor `handler`, `{param}` ↔ params 1:1, program
-  from `allowed_commands` (`ToolRegistry::validate()`).
+  from `allowed_commands` (`ToolRegistry.validate()`). `tool.json` is saved with each `command` on one line.
 - Active by default: `search`, `read_file`, `head_file`, `tail_file`, `count_lines`, `list_dir`, `file_type`,
   `doc_outline`, `doc_section`, `note`, `read_chat_message`, `search_chat`, `memory_update`, `pandoc_convert`,
   `sandbox_start|exec|stop|put_file|run|export`. `handler` tools are visible only if registered
-  (`ToolRunner::names()`); change their description/enable state via `tools`, never the command.
+  (`ToolRunner.names()`); change their description/enable state via `tools`, never the command.
 - Models (`llm.json`, fields in README §Модели): env `LOCAI_BASE_URL`/`LOCAI_MODEL`/`LOCAI_API_KEY` > model >
-  `config.php`; missing `api_key_env` variable → `LlmException` naming it. Defined: `strata` (127.0.0.1:8081,
+  `config.json`; missing `api_key_env` variable → `LlmError` naming it. Defined: `strata` (127.0.0.1:8081,
   `qwen3.8-flash-next-iq3_xxs`, selected), `ollama` (127.0.0.1:11434, qwen3:8b), `openai` (`OPENAI_API_KEY`).
 
 ## Sandbox
 
-- Limits (`docker.json`, profile `php`): `max_containers` 2 · 1g no swap / 1 cpu / 128 pids · `exec_timeout` 30,
-  `exec_timeout_max` 120 · `put_max_bytes` 1 MiB · `export_max_files` 300, `export_max_bytes` 10 MiB ·
+- Profile `php` = one image with PHP CLI + composer + sqlite + Node 22/npm + rg + pandoc (`docker/php/Dockerfile`,
+  node from `node:22-bookworm-slim` as a build stage). Limits (`docker.json`): `max_containers` 2 · 1g no swap /
+  1 cpu / 128 pids · `exec_timeout` 120, `exec_timeout_max` 600 (`npm ci && npm run check` needs minutes) · `put_max_bytes` 1 MiB · `export_max_files` 300, `export_max_bytes` 10 MiB ·
   `network` `none`, `network_allowed` `none`, `bridge`.
-- `SandboxManager`: `LABEL` `locai.sandbox`, `PROJECT_MOUNT` `/project` (ro), id `^[a-f0-9]{6}$`, container
+- `SandboxManager` (`lib/sandbox/manager.js`): `LABEL` `locai.sandbox`, `PROJECT_MOUNT` `/project` (ro), id `^[a-f0-9]{6}$`, container
   `locai-sb-<id>`, `NETWORK_MODES` = `none`|`bridge` **only** (`host`/`privileged`/`docker.sock` unreachable from
-  any setting) · `SandboxTools::STDERR_CHARS` 2000 · exit 124 = timeout, 137 = killed.
+  any setting) · `sandbox-tools.js` `STDERR_CHARS` 2000 · exit 124 = timeout, 137 = killed (timeout or memory).
 - Compose is generated by the manager (JSON as YAML) into `storage/sandboxes/<id>/`: `cap_drop: ALL`,
   `no-new-privileges`, `init: true`, `command: sleep infinity`, user `sandbox` (uid 1000), project mounted **ro**
   at `/project` and copied via `tar|tar` into `/tmp/workspace` (`copy_exclude`).
 - State lives only in Docker labels (`locai.id/profile/php/network/project/workspace/owner/started`) — `list`/`stop`
-  work from any process. `owner` = agent pid → `cleanup()` drops orphans (checks `/proc/<pid>/cmdline` for `php`);
-  `owner = 0` (started via `sandbox start`) is never touched automatically.
-- The model sees only its own session sandboxes (`SandboxTools::$started`); `id` may be omitted when there is one.
+  work from any process. `owner` = agent pid → `cleanup()` drops orphans (alive = `/proc/<pid>/cmdline` matches
+  `node|electron`, `php` kept for sandboxes of the former PHP agent); `owner = 0` (`sandbox start`) is never
+  touched automatically. `cli/locai.js` stops session sandboxes on exit, errors, Ctrl+C, SIGTERM/SIGHUP
+  (`onExit`); a GUI calls `SandboxTools.shutdown()`.
+- The model sees only its own session sandboxes (`SandboxTools._started`); `id` may be omitted when there is one.
 - `sandbox_export` (`ProjectExporter`): no deletions, no symlinks, no `..`/absolute paths, limits checked before
   the first write, atomic `<target>.locai-<hex>.tmp` + `rename`, permissions of an existing file preserved,
   identical files not rewritten. Files unreadable by uid 1000 → `copyWarnings` in the log and the model's answer.
@@ -57,84 +62,57 @@ when you change the corresponding part. Values here may lag behind the code — 
 
 ## pandoc_convert
 
-`config.php` → `pandoc`: `mode` `docker` (image/memory/cpus/pids from the default `docker.json` profile) | `host`
+`lib/tools/pandoc-tools.js`; settings `pandoc_*` (`config.json`): `mode` `docker` (image/memory/cpus/pids from the default `docker.json` profile) | `host`
 (PATH, no isolation) · `bin` `pandoc` · `css` `storage/pandoc.css` · `pdf_engine` `weasyprint` (`''` = pandoc's
 default) · `timeout` 60 s per file · `max_files` 10 · `max_input_bytes` 1 MiB · `max_output_bytes` 16 MiB.
 Docker run: `--rm --network none --read-only --tmpfs /tmp --cap-drop ALL no-new-privileges`, uid of the agent or
 1000, project ro at `/project`, css ro at `/style/pandoc.css`, empty temp dir at `/out`; inner `timeout`, outer
 +30 s then `docker rm -f`. `FORMATS` = `pdf`|`html` **only** (`--to` `pdf`/`html5`), html `--embed-resources`,
 `INPUT_EXT` md/markdown, `OUTPUT_EXT` pdf/html, `FORBIDDEN_DIRS` `.git`. No image (or no host pandoc) → the tool
-is not offered.
+is not offered. `register()`, `available()`, `check()` are async (`docker image inspect`) — the CLI awaits
+registration before the agent starts.
 
 ## Verify edits (full list)
 
 ```bash
-make lint && make offline                   # php -l + test/*.php — no model, no Docker
-make tools | make llm | make sandbox        # quick, no network
-php bin/chat.php --no-sandbox --no-tools hi # [memory] line + system prompt build
-php bin/chat.php pandoc check               # pandoc image / host
-php bin/chat.php test chat_basic            # live model; sandbox_fib: model + Docker
-# sandbox/export changes: verify inside the sandbox (sandbox_run), then sandbox_export + git diff
+make check                                    # tsc by JSDoc + node --test spec/ — no model, no Docker
+make tools | make llm | make sandbox          # quick, no network
+node cli/locai.js --no-sandbox --no-tools hi  # [memory] line + system prompt build
+node cli/locai.js pandoc check                # pandoc image / host
+node cli/locai.js test chat_basic             # live model; sandbox_fib: model + Docker
+# in a sandbox (network bridge): npm ci && npm run check  — timeout 600
 ```
 
-`bin/chat.php test` runs the agent tests from `storage/tests.json` (`requires: ["sandbox"]` → SKIP without
+`node cli/locai.js test` runs the agent tests from `storage/tests.json` (`requires: ["sandbox"]` → SKIP without
 Docker); format in README §Тесты агента; report `storage/test-results/<Ymd-His-ms>.json`, exit 1 on failure.
 
-## Node port
+## Code rules
 
-Rules for porting PHP → Node (plan: `ISSUE.md` § Перенос на Node.js):
-- Layout: `lib/<area>/*.js` (core, no Electron, no console output — events/callbacks only), `cli/` (console
-  only), `spec/*.test.js` (`node:test`, helpers in `spec/helpers/`: `mock-llm.js` scripted OpenAI-compatible
-  server, `socks5.js` minimal SOCKS5 server, `tmp.js`). `config.js` keeps the **same keys** as `config.php`
-  (checked by `spec/model-registry.test.js`); data files in `storage/` are shared by both versions.
-- Every class 1:1 with its PHP original first; behaviour changes only as separate steps. Port the PHP checks
-  of `test/*.php` into `spec/` with the same cases.
-- Texts the model sees (system prompt, tool descriptions, hints, error texts) are copied **byte for byte** —
-  otherwise the Strata prefix cache and model behaviour change.
-- Strings: PHP `mb_strlen` counts code points, JS `.length` counts UTF-16 units (emoji = 2) — use
-  `[...s].length` where PHP used `mb_*` limits; byte limits via `Buffer.byteLength`. Regex: PCRE `/u` ≈ JS `u`
-  flag; check `\s`, `\w` and lookbehinds.
-- All I/O is async; the agent loop stays sequential. Cancellation via `AbortSignal` (`{signal}` argument).
-- `lib/llm/client.js`: `node:http(s)` + `socks-proxy-agent` (not `fetch`: no SOCKS in undici); connect
-  timeout on the socket, total timeout on the request; stream parsing in `consumeChunk()`/`parseSseLine()`.
-- Settings (Node): values in `storage/config.json`, schema in `config.js` (`SETTINGS`: type, default, help;
-  unknown key / wrong type → startup error listing all problems). Flat `pandoc_*` keys in JSON, nested
-  `pandoc` in `loadConfig()` (same shape as `config.php`). `"model"` in the same file belongs to
-  `ModelRegistry`; PHP reads only it. Until PHP is gone, values live in two places (keys checked by
-  `spec/config.test.js`).
-- Parity: `spec/parity.test.js` runs the PHP version (`spec/helpers/php.js`, skipped without `php`) and
-  compares what the model sees — `apiTools()` byte for byte, `ToolRunner::run()` results on the same project.
-  Extend it with every ported piece that produces model-facing text.
-- Known accepted difference: invalid UTF-8 in command output → `U+FFFD` (PHP `mb_scrub` → `?`).
-- `ToolRegistry` saves `tool.json` with each `command` on one line (as in the file) — round trip is byte-identical.
-- Tests must not depend on texts of external programs (system language, encoding: `ls` says «невозможно получить
-  доступ» in ru_RU and escapes non-ASCII names in `C`): assert codes, program names, ASCII paths; compare full
-  texts only against PHP on the same machine (`spec/parity.test.js`).
-- `lib/support/text.js` — PHP string semantics for model-facing text: `len`/`sub` in code points
-  (`mb_strlen`/`mb_substr`), `trim` on ASCII whitespace only, `WS` = PCRE `\s` without UCP,
-  `phpJsonLength()` = `mb_strlen(json_encode(...))` incl. `\/` and `\u2028` — keeps `contextUsed()` equal to
-  PHP, so compaction/folding/limits trigger at the same moments.
-- Agent core (`lib/agent/`) never prints: CLI/GUI get `onDelta`, `onTool`, `onNotice`. The only behaviour not in
-  PHP: a cancelled answer (`{signal}`) ends the loop without running its tool calls. `history()` returns a
-  copy; the archive stores copies.
-- `spec/helpers/mock-llm.js`: `route(body)` answers matching requests before the queue (e.g. fold summaries).
-- Sandbox tests run without a Docker daemon: `spec/fixtures/fake-docker.js` (put first in `PATH` by
-  `spec/helpers/fake-docker.js`) keeps containers as folders, runs `exec` for real with `/tmp/…` and `/project`
-  remapped, logs every call (args, stdin, compose). Failure modes via env: `FAKE_DOCKER_DOWN`,
-  `FAKE_DOCKER_NO_IMAGE`, `FAKE_DOCKER_UP_FAIL`. Parity scenarios must first assert success — identical
-  failures in PHP and Node otherwise pass as "equal". Real Docker (network, limits) is checked by hand on a machine with Docker.
-- Sandbox owner = pid of the PHP or Node process; `processAlive()` in both versions accepts a cmdline
-  containing `php|node|electron`, so either version's `cleanup()` keeps the other's live sandboxes.
-  `cli/locai.js` stops session sandboxes on exit, errors, SIGTERM/SIGHUP (`onExit`); GUI calls
-  `SandboxTools.shutdown()`.
-- `PandocTools` (`lib/tools/pandoc-tools.js`): `register()`, `available()`, `check()` are async (the docker
-  image check runs `docker image inspect`), so the CLI `await`s registration before the agent starts. Model texts
-  are byte-identical to PHP, including mentions of `php bin/chat.php` and `config.php` — rewrite them for Node
-  when PHP is removed (iteration 7), together with the PHP parity tests. `spec/fixtures/fake-pandoc.js`
-  (`helpers/fake-pandoc.js`) stands for pandoc/weasyprint: logs argv, writes `to/css/input` into `--output`,
-  `FAKE_PANDOC_FAIL=1|124|empty`. Fake docker runs `docker run` on the host with mount targets remapped and
-  image programs taken from `FAKE_DOCKER_IMAGE_PATH`. The outer `docker run` timeout (+30 s) → `docker rm -f` path
-  is not covered by tests (too slow).
-- `lib/testing/test-runner.js` (`TestRunner`) is 1:1 with PHP; CLI stops the current test's sandboxes on exit and
-  Ctrl+C via `TestRunner.shutdown()` (`onExit`). Tests that run PHP against a server in the same Node process
-  (mock LLM) must use `phpAsync()` (`spec/helpers/php.js`): the sync `php()` blocks the event loop and hangs.
+- Layout: `lib/<area>/*.js` — core, no Electron, never prints (callbacks `onDelta`, `onTool`, `onNotice`, `log`);
+  `cli/` — console only; `spec/*.test.js` — `node:test`. ES modules, JSDoc + `// @ts-check`, `tsc` must pass.
+- All I/O is async; the agent loop is sequential. Cancellation via `AbortSignal` (`{signal}`): a cancelled answer
+  ends the loop without running its tool calls. `history()` returns a copy; the archive stores copies.
+- `lib/llm/client.js`: `node:http(s)` + `socks-proxy-agent` (not `fetch`: no SOCKS in undici); connect timeout on
+  the socket, total timeout on the request; stream parsing in `consumeChunk()`/`parseSseLine()`.
+- Strings in model-facing limits: `lib/support/text.js` — `len`/`sub` in code points (emoji = 1, not 2), `trim`
+  on ASCII whitespace only, `WS` = ASCII `\s`, `phpJsonLength()` = request size as JSON with `\/` and `\u2028`
+  escaped. This keeps `contextUsed()` (and the moments of compaction/folding/limits) as they were in the PHP
+  agent; do not replace with `.length`. Byte limits via `Buffer.byteLength`. Invalid UTF-8 in command output →
+  `U+FFFD`.
+- **Golden files** `spec/golden/*.json` pin what the model sees: system prompt, tool descriptions, hints, tool
+  answers, docker/pandoc calls, test-runner requests (`spec/*-golden.test.js`, `spec/test-runner.test.js`,
+  helper `spec/helpers/golden.js`). They were recorded while Node matched the PHP agent byte for byte. A text
+  change for the model breaks them on purpose: if intended — `make golden` (= `UPDATE_GOLDEN=1 npm test`) and
+  review/commit the diff of `spec/golden/` (the Strata prefix cache and model behaviour depend on these texts).
+  Normalize paths, random ids, uid, time before `golden()`.
+- Tests must not depend on texts of external programs (system language, version: `ls` says «невозможно получить
+  доступ» in ru_RU; `file`, `rg` output differs) — assert codes, program names, ASCII paths. Tests that need a
+  program skip without it (`search` without `rg`).
+- Test doubles: `spec/helpers/mock-llm.js` — scripted OpenAI-compatible server (`queue`, `route(body)` answers
+  matching requests first, e.g. fold summaries; `requests`); `socks5.js` — minimal SOCKS5 server;
+  `spec/fixtures/fake-docker.js` (first in `PATH` via `helpers/fake-docker.js`) — containers as folders, `exec`
+  and `run` executed for real with container paths remapped, every call logged (args, stdin, compose); failure
+  modes `FAKE_DOCKER_DOWN`, `FAKE_DOCKER_NO_IMAGE`, `FAKE_DOCKER_UP_FAIL`, image programs from
+  `FAKE_DOCKER_IMAGE_PATH`; `fake-pandoc.js` — pandoc/weasyprint (`FAKE_PANDOC_FAIL=1|124|empty`). Scenario
+  tests first assert that the scenario really succeeds. Real Docker (network, limits) and the outer `docker run`
+  timeout (+30 s → `docker rm -f`) are checked by hand.

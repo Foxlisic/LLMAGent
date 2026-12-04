@@ -1,0 +1,282 @@
+{
+  "res": [
+    {
+      "api": "[{\"type\":\"function\",\"function\":{\"name\":\"pandoc_convert\",\"description\":\"Конвертация .md в pdf/html через pandoc (на хосте). Вызывай только по явной просьбе пользователя сохранить файл(ы) в pdf или html. Форматы: pdf/html (PDF движок: FAKE/bin/weasyprint). HTML получается самодостаточным (стили и картинки внутри файла). Результат — новый файл в проекте; чужие существующие файлы не перезаписываются. Оформление — из storage/pandoc.css.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"paths\":{\"type\":\"string\",\"description\":\".md-файлы проекта через запятую, например \\\"docs/report.md, README.md\\\" (каждый → свой результат)\"},\"format\":{\"type\":\"string\",\"description\":\"только pdf или html (другие форматы запрещены); по умолчанию pdf\"},\"output\":{\"type\":\"string\",\"description\":\"куда сохранить результат, внутри проекта, расширение строго .pdf или .html; для одного файла, иначе оставь пустым (результат ляжет рядом с исходным файлом)\"},\"overwrite\":{\"type\":\"integer\",\"description\":\"1 — разрешено заменить существующий файл ТОЛЬКО если пользователь явно просит обновить его\"}},\"required\":[\"paths\"]}}}]",
+      "hints": "Конвертация документов (pandoc_convert) работает сама, песочницу для неё поднимать не нужно: вызывай её ТОЛЬКО когда пользователь явно просит сохранить файл или файлы в PDF или HTML. .md сам по себе не конвертируй и не предлагай это. Доступны только форматы pdf и html (docx, latex, epub — нельзя). Результат — новый файл в проекте рядом с исходным .md (или в output); существующие файлы проекта не перезаписываются, кроме случаев, когда пользователь явно просит обновить файл (тогда overwrite=1). Оформление PDF/HTML берётся из storage/pandoc.css — меняй его по просьбе пользователя.",
+      "out": [
+        "Ошибка: Недопустимый исходный файл (выход за пределы через ..): ../etc/passwd\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type.",
+        "Ошибка: Недопустимый исходный файл: /etc/passwd — абсолютные пути и backslash запрещены, путь внутри проекта\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type.",
+        "Ошибка: Недопустимый исходный файл (выход за пределы через ..): docs/../notes.txt\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type.",
+        "Ошибка: Конвертировать можно только .md или .markdown, а не notes.txt\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type.",
+        "Ошибка: docs — не файл (нужен .md или .markdown)\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type.",
+        "Ошибка: Файл не найден: docs/no-such.md\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type.",
+        "Ошибка: Не указан обязательный параметр «paths»\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type.",
+        "Ошибка: Нужен хотя бы один .md-файл в параметре paths\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type.",
+        "Ошибка: За раз можно конвертировать не больше 3 файлов\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type.",
+        "Ошибка: Разрешённые форматы: pdf, html. Формат «docx» недоступен.\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type.",
+        "Ошибка: Результат обязан называться «docs/guide.html\" — расширение .pdf (формат задан параметром format)\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type.",
+        "Ошибка: Писать в .git/ нельзя\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type.",
+        "Ошибка: output можно указать только для одного исходного файла\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type.",
+        "Ошибка: docs/link.html — символьная ссылка, заменять её нельзя\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type.",
+        "Ошибка: docs/dir.html — это папка\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type.",
+        "Готово (pandoc на хосте, формат html):\n- docs/guide.html — 83 Б (из docs/guide.md)\nОформление: storage/pandoc.css. Скажи пользователю путь к результату.",
+        "Готово (pandoc на хосте, формат pdf):\n- docs/second.pdf — 77 Б (из docs/second.md)\nОформление: storage/pandoc.css. Скажи пользователю путь к результату.",
+        "Готово (pandoc на хосте, формат html):\n- docs/guide.html — 83 Б (из docs/guide.md)\n- docs/second.html — 79 Б (из docs/second.md)\nОформление: storage/pandoc.css. Скажи пользователю путь к результату.",
+        "Ошибка: docs/report.pdf уже есть в проекте — не перезаписываю. Сохрани под другим именем, а если пользователь явно просит обновить именно этот файл — вызови инструмент с overwrite=1\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type.",
+        "Готово (pandoc на хосте, формат pdf):\n- docs/report.pdf — 81 Б (из docs/guide.md)\nОформление: storage/pandoc.css. Скажи пользователю путь к результату.",
+        "Ошибка: pandoc (код 2): pandoc: ошибка разбора\nПроверь, что установлен движок PDF (storage/config.json → pandoc_pdf_engine, по умолчанию weasyprint)\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type.",
+        "Ошибка: pandoc не успел за 10 с: docs/guide.md\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type.",
+        "Ошибка: pandoc (код 0): pandoc не создал файл\nПроверь, что установлен движок PDF (storage/config.json → pandoc_pdf_engine, по умолчанию weasyprint)\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type.",
+        "Готово (pandoc на хосте, формат html):\n- docs/Тест.html — 56 Б (из docs/Тест.MD)\nОформление: storage/pandoc.css. Скажи пользователю путь к результату.",
+        "Готово (pandoc на хосте, формат html):\n- out/deep/guide.html — 83 Б (из docs/guide.md)\nОформление: storage/pandoc.css. Скажи пользователю путь к результату.",
+        "Готово (pandoc на хосте, формат html):\n- docs/exact.html — 1.0 КБ (из docs/exact.md)\n- docs/big.html — 4.9 КБ (из docs/big.md)\nОформление: storage/pandoc.css. Скажи пользователю путь к результату.",
+        "Ошибка: Нужен хотя бы один .md-файл в параметре paths\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type."
+      ],
+      "check": {
+        "mode": "host",
+        "image": "",
+        "docker": null,
+        "bin": "FAKE/bin/pandoc",
+        "pandoc": "pandoc 9.99",
+        "engine": "FAKE/bin/weasyprint",
+        "engine_version": "weasyprint 9.99",
+        "css": "PROJ/storage/pandoc.css",
+        "css_ok": true,
+        "formats": [
+          "pdf",
+          "html"
+        ],
+        "timeout": 10,
+        "max_files": 3
+      },
+      "created": [
+        "docs/guide.html",
+        "docs/second.pdf",
+        "docs/second.html",
+        "docs/report.pdf",
+        "docs/Тест.html",
+        "out/deep/guide.html",
+        "docs/exact.html",
+        "docs/big.html"
+      ],
+      "calls": [
+        "[{\"paths\":\"../etc/passwd\"}]",
+        "[{\"paths\":\"/etc/passwd\"}]",
+        "[{\"paths\":\"docs/../notes.txt\"}]",
+        "[{\"paths\":\"notes.txt\"}]",
+        "[{\"paths\":\"docs\"}]",
+        "[{\"paths\":\"docs/no-such.md\"}]",
+        "[{\"paths\":\"\"}]",
+        "[{\"paths\":\" , ,\"}]",
+        "[{\"paths\":\"docs/guide.md,docs/second.md,docs/guide.md,docs/second.md\"}]",
+        "[{\"paths\":\"docs/guide.md\",\"format\":\"docx\"}]",
+        "[{\"paths\":\"docs/guide.md\",\"format\":\"pdf\",\"output\":\"docs/guide.html\"}]",
+        "[{\"paths\":\"docs/guide.md\",\"format\":\"html\",\"output\":\".git/hooks/x.html\"}]",
+        "[{\"paths\":\"docs/guide.md, docs/second.md\",\"output\":\"a.html\"}]",
+        "[{\"paths\":\"docs/guide.md\",\"format\":\"html\",\"output\":\"docs/link.html\"}]",
+        "[{\"paths\":\"docs/guide.md\",\"format\":\"html\",\"output\":\"docs/dir.html\"}]",
+        "[{\"paths\":\"docs/guide.md\",\"format\":\"html\"}]",
+        "[{\"paths\":\"docs/second.md\",\"format\":\"PDF\"}]",
+        "[{\"paths\":\"docs/guide.md, docs/second.md\",\"format\":\"html\"}]",
+        "[{\"paths\":\"docs/guide.md\",\"format\":\"pdf\",\"output\":\"docs/report.pdf\"}]",
+        "[{\"paths\":\"docs/guide.md\",\"format\":\"pdf\",\"output\":\"docs/report.pdf\",\"overwrite\":1}]",
+        "[{\"paths\":\"docs/second.md\",\"format\":\"pdf\",\"output\":\"docs/report.pdf\"},\"1\"]",
+        "[{\"paths\":\"docs/guide.md\",\"format\":\"html\"},\"124\"]",
+        "[{\"paths\":\"docs/guide.md\",\"format\":\"html\",\"output\":\"out/new.html\"},\"empty\"]",
+        "[{\"paths\":\"docs/Тест.MD\",\"format\":\"html\"}]",
+        "[{\"paths\":\"docs/guide.md\",\"format\":\"html\",\"output\":\"out/deep/guide.html\"}]",
+        "[{\"paths\":\"docs/exact.md, docs/big.md\",\"format\":\"html\"}]",
+        "[{\"paths\":\"./\",\"format\":\"html\"}]"
+      ]
+    },
+    {
+      "api": "[{\"type\":\"function\",\"function\":{\"name\":\"pandoc_convert\",\"description\":\"Конвертация .md в pdf/html через pandoc (на хосте). Вызывай только по явной просьбе пользователя сохранить файл(ы) в pdf или html. Сейчас доступен только html: PDF-движок no-such-engine на хосте не найден (node cli/locai.js pandoc check). HTML получается самодостаточным (стили и картинки внутри файла). Результат — новый файл в проекте; чужие существующие файлы не перезаписываются. Свои стили не заданы (файл PROJ/nope.css не найден) — оформление по умолчанию.\",\"parameters\":{\"type\":\"object\",\"properties\":{\"paths\":{\"type\":\"string\",\"description\":\".md-файлы проекта через запятую, например \\\"docs/report.md, README.md\\\" (каждый → свой результат)\"},\"format\":{\"type\":\"string\",\"description\":\"только pdf или html (другие форматы запрещены); по умолчанию pdf\"},\"output\":{\"type\":\"string\",\"description\":\"куда сохранить результат, внутри проекта, расширение строго .pdf или .html; для одного файла, иначе оставь пустым (результат ляжет рядом с исходным файлом)\"},\"overwrite\":{\"type\":\"integer\",\"description\":\"1 — разрешено заменить существующий файл ТОЛЬКО если пользователь явно просит обновить его\"}},\"required\":[\"paths\"]}}}]",
+      "hints": "Конвертация документов (pandoc_convert) работает сама, песочницу для неё поднимать не нужно: вызывай её ТОЛЬКО когда пользователь явно просит сохранить файл или файлы в PDF или HTML. .md сам по себе не конвертируй и не предлагай это. Доступны только форматы pdf и html (docx, latex, epub — нельзя). Результат — новый файл в проекте рядом с исходным .md (или в output); существующие файлы проекта не перезаписываются, кроме случаев, когда пользователь явно просит обновить файл (тогда overwrite=1). Оформление PDF/HTML берётся из storage/pandoc.css — меняй его по просьбе пользователя.",
+      "out": [
+        "Ошибка: PDF-движок «no-such-engine» не найден на хосте — pdf не получится. Установка: pip install weasyprint (или поменяй pandoc_pdf_engine в storage/config.json), проверка: node cli/locai.js pandoc check. Можно вернуть html.\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type.",
+        "Готово (pandoc на хосте, формат html):\n- x/guide.html — 59 Б (из docs/guide.md)\nОформление: стили pandoc по умолчанию. Скажи пользователю путь к результату."
+      ],
+      "check": {
+        "mode": "host",
+        "image": "",
+        "docker": null,
+        "bin": "FAKE/bin/pandoc",
+        "pandoc": "pandoc 9.99",
+        "engine": "no-such-engine",
+        "engine_version": null,
+        "css": "PROJ/nope.css",
+        "css_ok": false,
+        "formats": [
+          "html"
+        ],
+        "timeout": 20,
+        "max_files": 10
+      },
+      "created": [
+        "x/guide.html"
+      ],
+      "calls": [
+        "[{\"paths\":\"docs/guide.md\",\"format\":\"pdf\",\"output\":\"x/guide.pdf\"}]",
+        "[{\"paths\":\"docs/guide.md\",\"format\":\"html\",\"output\":\"x/guide.html\"}]"
+      ]
+    }
+  ],
+  "pandoc": [
+    [
+      "--from=markdown",
+      "--to=html5",
+      "--output=OUT/result.html",
+      "--resource-path=PROJ/docs",
+      "--standalone",
+      "--embed-resources",
+      "--css=PROJ/storage/pandoc.css",
+      "PROJ/docs/guide.md"
+    ],
+    [
+      "--from=markdown",
+      "--to=pdf",
+      "--output=OUT/result.pdf",
+      "--resource-path=PROJ/docs",
+      "--pdf-engine=FAKE/bin/weasyprint",
+      "--css=PROJ/storage/pandoc.css",
+      "PROJ/docs/second.md"
+    ],
+    [
+      "--from=markdown",
+      "--to=html5",
+      "--output=OUT/result.html",
+      "--resource-path=PROJ/docs",
+      "--standalone",
+      "--embed-resources",
+      "--css=PROJ/storage/pandoc.css",
+      "PROJ/docs/guide.md"
+    ],
+    [
+      "--from=markdown",
+      "--to=html5",
+      "--output=OUT/result.html",
+      "--resource-path=PROJ/docs",
+      "--standalone",
+      "--embed-resources",
+      "--css=PROJ/storage/pandoc.css",
+      "PROJ/docs/second.md"
+    ],
+    [
+      "--from=markdown",
+      "--to=pdf",
+      "--output=OUT/result.pdf",
+      "--resource-path=PROJ/docs",
+      "--pdf-engine=FAKE/bin/weasyprint",
+      "--css=PROJ/storage/pandoc.css",
+      "PROJ/docs/guide.md"
+    ],
+    [
+      "--from=markdown",
+      "--to=pdf",
+      "--output=OUT/result.pdf",
+      "--resource-path=PROJ/docs",
+      "--pdf-engine=FAKE/bin/weasyprint",
+      "--css=PROJ/storage/pandoc.css",
+      "PROJ/docs/second.md"
+    ],
+    [
+      "--from=markdown",
+      "--to=html5",
+      "--output=OUT/result.html",
+      "--resource-path=PROJ/docs",
+      "--standalone",
+      "--embed-resources",
+      "--css=PROJ/storage/pandoc.css",
+      "PROJ/docs/guide.md"
+    ],
+    [
+      "--from=markdown",
+      "--to=html5",
+      "--output=OUT/result.html",
+      "--resource-path=PROJ/docs",
+      "--standalone",
+      "--embed-resources",
+      "--css=PROJ/storage/pandoc.css",
+      "PROJ/docs/guide.md"
+    ],
+    [
+      "--from=markdown",
+      "--to=html5",
+      "--output=OUT/result.html",
+      "--resource-path=PROJ/docs",
+      "--standalone",
+      "--embed-resources",
+      "--css=PROJ/storage/pandoc.css",
+      "PROJ/docs/Тест.MD"
+    ],
+    [
+      "--from=markdown",
+      "--to=html5",
+      "--output=OUT/result.html",
+      "--resource-path=PROJ/docs",
+      "--standalone",
+      "--embed-resources",
+      "--css=PROJ/storage/pandoc.css",
+      "PROJ/docs/guide.md"
+    ],
+    [
+      "--from=markdown",
+      "--to=html5",
+      "--output=OUT/result.html",
+      "--resource-path=PROJ/docs",
+      "--standalone",
+      "--embed-resources",
+      "--css=PROJ/storage/pandoc.css",
+      "PROJ/docs/exact.md"
+    ],
+    [
+      "--from=markdown",
+      "--to=html5",
+      "--output=OUT/result.html",
+      "--resource-path=PROJ/docs",
+      "--standalone",
+      "--embed-resources",
+      "--css=PROJ/storage/pandoc.css",
+      "PROJ/docs/big.md"
+    ],
+    [
+      "--from=markdown",
+      "--to=html5",
+      "--output=OUT/result.html",
+      "--resource-path=PROJ/docs",
+      "--standalone",
+      "--embed-resources",
+      "PROJ/docs/guide.md"
+    ]
+  ],
+  "docker": [],
+  "files": [
+    ".git/",
+    ".git/hooks/",
+    "a,b/",
+    "a,b/x.md: # x",
+    "docs/",
+    "docs/big.html: to=html5\ncss=body {} /* CSS-MARKER */\n\ninput=yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+    "docs/big.md: yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+    "docs/dir.html/",
+    "docs/exact.html: to=html5\ncss=body {} /* CSS-MARKER */\n\ninput=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "docs/exact.md: xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    "docs/guide.html: to=html5\ncss=body {} /* CSS-MARKER */\n\ninput=# Гайд\n\nтекст **гайда**\n",
+    "docs/guide.md: # Гайд\n\nтекст **гайда**\n",
+    "docs/link.html -> link",
+    "docs/report.pdf: to=pdf\ncss=body {} /* CSS-MARKER */\n\ninput=# Гайд\n\nтекст **гайда**\n",
+    "docs/second.html: to=html5\ncss=body {} /* CSS-MARKER */\n\ninput=# Второй\n\nещё текст\n",
+    "docs/second.md: # Второй\n\nещё текст\n",
+    "docs/second.pdf: to=pdf\ncss=body {} /* CSS-MARKER */\n\ninput=# Второй\n\nещё текст\n",
+    "docs/Тест.MD: # Тест\n",
+    "docs/Тест.html: to=html5\ncss=body {} /* CSS-MARKER */\n\ninput=# Тест\n",
+    "notes.txt: не markdown\n",
+    "out/",
+    "out/deep/",
+    "out/deep/guide.html: to=html5\ncss=body {} /* CSS-MARKER */\n\ninput=# Гайд\n\nтекст **гайда**\n",
+    "storage/",
+    "storage/pandoc.css: body {} /* CSS-MARKER */\n",
+    "x/",
+    "x/guide.html: to=html5\ncss=-\ninput=# Гайд\n\nтекст **гайда**\n"
+  ]
+}

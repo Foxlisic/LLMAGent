@@ -21,6 +21,7 @@
 | 25 | [step25-node-tests.md](step25-node-tests.md) | Итерация 6, часть 1: тесты агента на модели — `TestRunner`, команда `test` |
 | 26 | [step26-sandbox-node.md](step26-sandbox-node.md) | Итерация 6, часть 2: Node.js 22 + npm в образе песочницы |
 | 27 | [step27-sandbox-rg-memory.md](step27-sandbox-rg-memory.md) | Песочница: ripgrep в образе, память 1g; тесты search без rg пропускаются |
+| 28 | [step28-remove-php.md](step28-remove-php.md) | Итерация 7: PHP-версия удалена; сверка с PHP → эталоны `spec/golden/`; Makefile и документация под Node; таймаут песочницы 120/600 с |
 
 ## Шаблон
 

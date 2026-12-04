@@ -1,0 +1,474 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "search",
+      "description": "Поиск по файлам проекта (ripgrep). Возвращает строки вида файл:номер_строки:текст. Не больше 20 совпадений на файл; длинные строки укорачиваются.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "pattern": {
+            "type": "string",
+            "description": "Регулярное выражение (синтаксис Rust regex) или просто текст"
+          },
+          "path": {
+            "type": "string",
+            "description": "Папка или файл относительно корня проекта (по умолчанию: .)"
+          }
+        },
+        "required": [
+          "pattern"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "read_file",
+      "description": "Прочитать небольшой текстовый файл целиком. Большие файлы не открывает — для них используй поиск по файлу.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Путь к файлу относительно корня проекта"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "head_file",
+      "description": "Первые N строк файла. Подходит для больших файлов, которые нельзя прочитать целиком.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "lines": {
+            "type": "integer",
+            "description": "Сколько строк показать (по умолчанию: 50)"
+          },
+          "path": {
+            "type": "string",
+            "description": "Путь к файлу относительно корня проекта"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "tail_file",
+      "description": "Последние N строк файла. Подходит для больших файлов и логов.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "lines": {
+            "type": "integer",
+            "description": "Сколько строк показать (по умолчанию: 50)"
+          },
+          "path": {
+            "type": "string",
+            "description": "Путь к файлу относительно корня проекта"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "count_lines",
+      "description": "Размер файла: число строк, слов и байт (wc). Помогает решить, читать файл целиком или частями.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Путь к файлу относительно корня проекта"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "list_dir",
+      "description": "Содержимое папки: файлы и подпапки с размерами (ls).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Папка относительно корня проекта (по умолчанию: .)"
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "file_type",
+      "description": "Тип файла: текст, бинарный, кодировка и т.п. (file).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Путь к файлу относительно корня проекта"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "sandbox_start",
+      "description": "Запустить песочницу (Docker: PHP CLI, composer, sqlite, Node.js/npm) с копией проекта в /tmp/workspace — чтобы выполнять и проверять код. Одна песочница за раз; если уже запущена — вернёт её id. Разрешённые сети — в описании параметра network (правила в storage/docker.json).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "php": {
+            "type": "string",
+            "description": "Версия PHP, например 8.3"
+          },
+          "network": {
+            "type": "string",
+            "description": "Сеть: none — без интернета (по умолчанию). Другие сети доступны, только если они перечислены в storage/docker.json → network_allowed"
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "sandbox_exec",
+      "description": "Выполнить shell-команду (sh -c) в песочнице, в папке /tmp/workspace. Можно всё: php, composer, sqlite3, node/npm, rg, создавать и править файлы (cat > file <<'EOF' ... EOF). Возвращает код выхода, stderr и stdout.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "Команда для sh -c"
+          },
+          "id": {
+            "type": "string",
+            "description": "id песочницы; можно не указывать, если она одна"
+          },
+          "timeout": {
+            "type": "integer",
+            "description": "Секунд на команду (по умолчанию 120, максимум 600)"
+          }
+        },
+        "required": [
+          "command"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "sandbox_stop",
+      "description": "Остановить и удалить песочницу со всеми изменениями в ней.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "id песочницы; можно не указывать, если она одна"
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "sandbox_put_file",
+      "description": "Записать файл в песочницу (создаёт папки). Удобнее, чем cat с heredoc, для кода и данных любого размера до 1 МБ.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Путь относительно /tmp/workspace (или абсолютный внутри контейнера)"
+          },
+          "content": {
+            "type": "string",
+            "description": "Содержимое файла целиком"
+          },
+          "id": {
+            "type": "string",
+            "description": "id песочницы; можно не указывать, если она одна"
+          }
+        },
+        "required": [
+          "path",
+          "content"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "sandbox_run",
+      "description": "Выполнить код одним вызовом: записать его в файл и запустить. Если песочница уже запущена — в ней, иначе во временной, которая сразу останавливается. Возвращает код выхода, stderr и stdout.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Код целиком (для PHP — с <?php)"
+          },
+          "filename": {
+            "type": "string",
+            "description": "Имя файла (по умолчанию: run.php)"
+          },
+          "command": {
+            "type": "string",
+            "description": "Команда запуска (по умолчанию php <filename>)"
+          },
+          "php": {
+            "type": "string",
+            "description": "Версия PHP для временной песочницы"
+          },
+          "timeout": {
+            "type": "integer",
+            "description": "Секунд на выполнение (по умолчанию 120, максимум 600)"
+          }
+        },
+        "required": [
+          "code"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "sandbox_export",
+      "description": "Перенести файл или папку из песочницы в проект (на диск): только добавление новых и замена существующих файлов, ничего не удаляет. Используй после того, как изменения проверены в песочнице.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Файл или папка в песочнице, относительно /tmp/workspace"
+          },
+          "dest": {
+            "type": "string",
+            "description": "Куда в проекте (относительно корня); по умолчанию тот же путь"
+          },
+          "id": {
+            "type": "string",
+            "description": "id песочницы; можно не указывать, если она одна"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "doc_outline",
+      "description": "Оглавление .md-файла: заголовки с номерами строк и размером каждого раздела. Смотри его вместо чтения документации целиком.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Путь к .md-файлу относительно корня проекта"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "doc_section",
+      "description": "Прочитать один раздел .md-файла (с подразделами) по заголовку или номеру строки из doc_outline.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Путь к .md-файлу относительно корня проекта"
+          },
+          "heading": {
+            "type": "string",
+            "description": "Текст заголовка (полностью или часть)"
+          },
+          "line": {
+            "type": "integer",
+            "description": "Номер строки заголовка из doc_outline (вместо heading)"
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "note",
+      "description": "Сохранить заметку: короткую выжимку из прочитанного (факты, имена, пути, строки, решения), которая понадобится дальше. Большие результаты инструментов после просмотра убираются из контекста — заметки остаются.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Текст заметки — только нужное дальше, без пересказа"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "pandoc_convert",
+      "description": "Конвертировать .md-файлы проекта в PDF или HTML (pandoc в изолированном контейнере). Вызывать только по явной просьбе пользователя.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "string",
+            "description": "Список .md-файлов проекта через запятую"
+          },
+          "format": {
+            "type": "string",
+            "description": "Формат результата"
+          },
+          "output": {
+            "type": "string",
+            "description": "Куда сохранить результат (для одного файла)"
+          },
+          "overwrite": {
+            "type": "integer",
+            "description": "1 — разрешено заменить существующий файл"
+          }
+        },
+        "required": [
+          "paths"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "read_chat_message",
+      "description": "Полный текст сообщения диалога по номеру #N — свёрнутого в сводку или убранного из контекста (пометка «Убрано из контекста #N»). Длинное отдаётся частями.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "description": "Номер сообщения N из сводки или пометки"
+          },
+          "offset": {
+            "type": "integer",
+            "description": "С какого символа продолжить (для длинных сообщений)"
+          }
+        },
+        "required": [
+          "id"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "search_chat",
+      "description": "Поиск по всем сообщениям текущего диалога, включая свёрнутые: номера #N и фрагменты вокруг совпадения.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Подстрока для поиска (без учёта регистра): имя файла, функции, слово из вопроса"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "memory_update",
+      "description": "Изменить раздел MEMORY.md (память проекта), ISSUE.md (задачи и замечания), JOURNAL.md (журнал) или INTERNALS.md (подробности для правок кода): заменить тело раздела, дописать в конец или начало, создать новый раздел. Правки памяти действуют со следующего сеанса.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "Файл: MEMORY.md, ISSUE.md, JOURNAL.md или INTERNALS.md (по умолчанию MEMORY.md)"
+          },
+          "mode": {
+            "type": "string",
+            "description": "replace — заменить текст раздела (заголовок остаётся); append — дописать в конец раздела; prepend — сразу после заголовка (свежие записи JOURNAL); create — новый раздел: content с заголовком, вставка перед heading или в конец файла"
+          },
+          "heading": {
+            "type": "string",
+            "description": "Заголовок раздела (полностью или часть); для create — перед каким разделом вставить (пусто — в конец)"
+          },
+          "line": {
+            "type": "integer",
+            "description": "Номер строки заголовка из doc_outline (вместо heading)"
+          },
+          "content": {
+            "type": "string",
+            "description": "Новый текст (Markdown). Для replace/append/prepend — без заголовка раздела; подразделы — уровнем ниже"
+          }
+        },
+        "required": [
+          "mode",
+          "content"
+        ]
+      }
+    }
+  }
+]

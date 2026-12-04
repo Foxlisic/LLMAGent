@@ -23,15 +23,6 @@ test('storage/config.json проекта: все настройки на мес�
     assert.ok(Object.values(r).every((x) => x.source !== 'по умолчанию' || x.value === null));
 });
 
-test('ключи loadConfig() совпадают с config.php (пока PHP-версия жива)', () => {
-    const cfg = loadConfig();
-    const php = fs.readFileSync(path.join(ROOT, 'config.php'), 'utf8');
-    const top = [...php.matchAll(/^\s{4}'([a-z_]+)'\s*=>/gm)].map((m) => m[1]);
-    assert.deepEqual([...top].sort(), Object.keys(cfg).sort());
-    const pandoc = [...php.matchAll(/^\s{8}'([a-z_]+)'\s*=>/gm)].map((m) => m[1]);
-    assert.deepEqual(pandoc.sort(), Object.keys(cfg.pandoc).sort());
-});
-
 test('значения из файла поверх значений по умолчанию; пути — от корня проекта', (t) => {
     const f = file(t, { model: 'x', timeout: 30, chat_fold_llm: false, pandoc_css: 'my/style.css', allowed_commands: ['rg'] });
     const c = loadConfig({ file: f, env: {} });

@@ -10,48 +10,49 @@
 
 ## 1. What this is
 
-`ask` (Template/BaseModel) — skeleton for **LocAI** PHP agents: OpenAI-compatible client (Strata / Ollama /
-vLLM / llama.cpp / OpenAI / OpenRouter), base agent with a tool loop, read-only project tools, Docker sandbox.
-Deps: **PHP 8.1+** + **`curl`**, no composer (own autoloader); `pcntl`/`posix` recommended. Docker + Compose v2
-only for sandboxes/pandoc. Single entry point `bin/chat.php` (also CLI subcommands); `Makefile` wraps it.
-**Porting to Node.js 22 in progress** (`lib/`, `cli/locai.js`, `spec/`; plan — `ISSUE.md` § Перенос на Node.js,
-rules — `INTERNALS.md` § Node port). No new features in PHP meanwhile.
+`ask` (Template/BaseModel) — the **LocAI** agent on **Node.js 22+** (ES modules, JSDoc + `tsc`, no build step):
+OpenAI-compatible client (Strata / Ollama / vLLM / llama.cpp / OpenAI / OpenRouter), base agent with a tool loop,
+read-only project tools, Docker sandbox (PHP + Node), pandoc, agent tests. One core `lib/` for the console
+(`cli/locai.js`) and an Electron GUI (LocAI/StrataChat). Runtime dep: `socks-proxy-agent`; dev: `typescript`,
+`@types/node`. Docker + Compose v2 only for sandboxes/pandoc. `Makefile` wraps `node cli/locai.js`.
+Until 2026-12-04 the agent was PHP (history: `doc/step19…step28`).
 
 ## 2. File map → where to change X
 
 | Path | Role / where to edit |
 |---|---|
-| `config.php` | all defaults (timeouts, context, folding, memory, tools, pandoc); `bootstrap.php` — autoloader + config |
-| `bin/chat.php` | CLI: flags, subcommands, REPL, tool/sandbox/pandoc wiring, stats |
-| `src/Llm/Client.php` | HTTP to `/v1/chat/completions`: `chat()`/`stream()` (SSE), tool_calls stitching, proxy |
-| `src/Llm/ModelRegistry.php` | `storage/llm.json` + selected model (`config.json`) + env → client config |
-| `src/Agent/BaseAgent.php` | system prompt, history (`push`/`rollback`), tool loop `ask()`, context accounting, `fold()` |
-| `src/Agent/ChatAgent.php` | sample agent: base prompt, CLI help text |
-| `src/Agent/ProjectMemory.php` | this file → system-prompt block (`HEADER`/`FOOTER`, truncation) |
-| `src/Agent/{ContextCompactor,ChatFolder,ChatArchive}.php` | context saving: stub seen tool results; fold old turns into a summary; archive `#N` |
-| `src/Tools/ToolRegistry.php` / `ToolRunner.php` | `storage/tool.json` (validate, `HANDLERS`) / run a call: params, paths, no shell, limits |
-| `src/Tools/{Doc,Memory,Pandoc,Sandbox}Tools.php` | handlers: `doc_outline/section`, `memory_update`, `pandoc_convert`, `sandbox_*` |
-| `src/Sandbox/SandboxManager.php` / `ProjectExporter.php` | Docker sandboxes (compose, labels, exec) / sandbox → project (add/replace only) |
-| `src/Support/{Process,Markdown}.php` | argv exec with timeout / `.md` sections |
-| `src/Cli/*Command.php`, `src/Testing/TestRunner.php` | `llm`, `tools`, `sandbox`, `pandoc`, `test` subcommands |
-| `storage/*.json`, `storage/pandoc.css` | models, selected model, tools, sandbox profile, agent tests; pdf/html styles |
-| `docker/php/Dockerfile` | sandbox + pandoc image |
-| `test/*.php` | offline tests (`make offline`), no model/Docker |
+| `config.js` | settings schema (`SETTINGS`: type, default, help) + `loadConfig()`; values in `storage/config.json` |
+| `cli/locai.js` | CLI: flags, subcommands, REPL, tool/sandbox/pandoc wiring, stats, exit/signal cleanup |
+| `cli/{tools,sandbox,pandoc,test}-command.js`, `cli/output.js` | subcommands; console output helpers |
+| `lib/llm/client.js` | HTTP to `/v1/chat/completions`: `chat()`/`stream()` (SSE), tool_calls stitching, SOCKS5, `{signal}` |
+| `lib/llm/model-registry.js` | `storage/llm.json` + selected model (`config.json` `"model"`) + env → client config |
+| `lib/agent/base-agent.js` | system prompt, history (`_push`/`_rollback`), tool loop `ask()`, context accounting, folding |
+| `lib/agent/chat-agent.js` | sample agent: base prompt |
+| `lib/agent/project-memory.js` | this file → system-prompt block (header/footer, truncation) |
+| `lib/agent/{compactor,folder,archive}.js` | context saving: stub seen tool results; fold old turns into a summary; archive `#N` |
+| `lib/tools/registry.js` / `runner.js` | `storage/tool.json` (validate, `HANDLERS`) / run a call: params, paths, no shell, limits |
+| `lib/tools/{doc,memory,pandoc,sandbox}-tools.js` | handlers: `doc_outline/section`, `memory_update`, `pandoc_convert`, `sandbox_*` |
+| `lib/sandbox/manager.js` / `exporter.js` | Docker sandboxes (compose, labels, exec) / sandbox → project (add/replace only) |
+| `lib/support/{process,markdown,text}.js` | argv exec with timeout / `.md` sections / code-point string helpers |
+| `lib/testing/test-runner.js` | agent tests on the model (`storage/tests.json`) |
+| `storage/*.json`, `storage/pandoc.css` | settings, models, tools, sandbox profile, agent tests; pdf/html styles |
+| `docker/php/Dockerfile` | sandbox + pandoc image (PHP, composer, sqlite, Node 22/npm, rg, pandoc) |
+| `spec/*.test.js`, `spec/golden/` | code tests (`make check`), golden files pinning model-facing texts (`make golden`) |
 
 ## 3. Flow
 
 ```
-bin/chat.php → bootstrap → subcommand (sandbox|tools|llm|test|pandoc) or REPL:
-  ModelRegistry → Llm\Client; ProjectMemory::load(root)
+cli/locai.js → loadConfig() → subcommand (config|llm|tools|sandbox|pandoc|test) or REPL:
+  ModelRegistry → Client; ProjectMemory.load(root)
   ChatAgent: setContext → setCompaction → setFolding → useMemory → useTools(ToolRunner)
   ToolRunner(tool.json) + handlers: DocTools, MemoryTools, PandocTools (if image built), SandboxTools (unless --no-sandbox)
   ask(): loop { compact(history); used > chat_fold_at → fold();
                 messages() = system(prompt + memory + tool hints) + [summary] + history
-                → stream()/chat() → tool_calls ? ToolRunner::run() → history : answer }
-  shutdown: SandboxTools::shutdown() (register_shutdown_function + signals)
+                → stream()/chat() → tool_calls ? ToolRunner.run() → history : answer }
+  exit (any: /exit, error, Ctrl+C, SIGTERM): onExit → SandboxTools.shutdown()
 ```
 
-Errors: `ToolFailure` → text for the model; `LlmException`/`SandboxException`/`RuntimeException` → STDERR, exit 1.
+Errors: `ToolFailure` → text for the model; `LlmError`/`SandboxError` → STDERR, exit 1; other errors → stack.
 
 ## 4. Key limits (rest → INTERNALS.md)
 
@@ -66,13 +67,13 @@ Errors: `ToolFailure` → text for the model; `LlmException`/`SandboxException`/
 1. System prompt (base prompt + memory block + tool hints) and the tool set are constant across requests and
    come first — otherwise KV-context reuse (REUSED) on Strata breaks. Memory edits apply next session.
 2. `reasoning` is never put into history.
-3. Tools: no shell (`proc_open` argv), only `allowed_commands`, paths strictly inside the root, size/output
+3. Tools: no shell (`spawn` argv), only `allowed_commands`, paths strictly inside the root, size/output
    limits, timeout. Any path from the model is normalized; `..`, `\`, NUL, absolute → rejected.
 4. The model cannot delete project files (deletions = a list in the answer). Project code changes only via
    `sandbox_export`; direct writes only for `pandoc_convert` results and `memory_update` on `memory_edit_files`.
 5. Tool errors are text for the model + hint "Other tools: …". After the steps/context limit tools are not
    offered; a `<tool_call>` anyway → `finishReason: tool_limit`.
-6. History: every append via `BaseAgent::push()`; a failed question is rolled back completely; compaction never
+6. History: every append via `BaseAgent._push()`; a failed question is rolled back completely; compaction never
    touches the system prompt, the last assistant message or `note` args; folding takes whole turns only, so
    tool_call/result pairs are never split; the summary is a separate message after the system prompt.
 7. Session sandboxes are stopped on any exit; runtime state (`storage/sandboxes/`, `storage/test-results/`) is
@@ -80,4 +81,6 @@ Errors: `ToolFailure` → text for the model; `LlmException`/`SandboxException`/
 
 ## 6. Verify edits
 
-`make lint && make offline` always; live: `php bin/chat.php test chat_basic`. Full list → `INTERNALS.md`.
+`make check` always (tsc + `spec/`; a changed model-facing text fails `spec/golden/` — intended → `make golden`,
+review the diff). In a sandbox (network `bridge`): `npm ci && npm run check` with `timeout` 600. Live:
+`node cli/locai.js test chat_basic`. Full list → `INTERNALS.md`.

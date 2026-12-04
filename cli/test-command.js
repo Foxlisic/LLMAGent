@@ -5,7 +5,7 @@ import { len, sub, trim } from '../lib/support/text.js';
 
 /**
  * node cli/locai.js test [NAME ...] [--list] — прогон тестов из storage/tests.json на модели;
- * отчёт — в storage/test-results/ (как src/Cli/TestCommand.php).
+ * отчёт — в storage/test-results/.
  *
  * @typedef {{write(s: string): unknown}} Writer
  */

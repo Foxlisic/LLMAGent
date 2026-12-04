@@ -10,7 +10,10 @@ when you change the corresponding part. Values here may lag behind the code — 
   `connect_timeout` 5 / `timeout` 600 s · `context_tokens` 128000, `context_fill` 0.8 (`llm.json` wins) · `proxy`
   `''` — SOCKS5 only (`socks5`/`socks5h`/`host:port`); priority `LOCAI_PROXY` > model `proxy` in `llm.json` >
   `config.json`; `127.0.0.1`/`localhost`/`::1` bypass the proxy; the password is masked everywhere (`user:***`) ·
-  `tool_timeout` 20 s · `max_tool_steps` 64 rounds/question (`BaseAgent` default 8) · `tools_root` =
+  `tool_timeout` 20 s · `max_tool_steps` 0 = unlimited (`BaseAgent.useTools()` default 8; > 0 → after N rounds
+  the last request goes without tools + `LIMIT_NOTES.steps`) · `context_notice` true → `BaseAgent._noteContext()`
+  appends `contextNote()` to the last tool result right before the request (not yet sent → the cached prefix is
+  intact; the archive keeps originals) + `CONTEXT_HINT` in the system prompt · `tools_root` =
   `LOCAI_TOOLS_ROOT` | `process.cwd()`, `--root` overrides. Unknown key / wrong type → startup error listing all
   problems. Flat `pandoc_*` keys in JSON → nested `pandoc` in `loadConfig()`; `"model"` belongs to `ModelRegistry`.
 - Context: `chat_fold_at` 0.6 / `chat_fold_to` 0.3 of the limit, `chat_keep_turns` 2, `chat_fold_llm` true
@@ -28,6 +31,10 @@ when you change the corresponding part. Values here may lag behind the code — 
   `doc_outline`, `doc_section`, `note`, `read_chat_message`, `search_chat`, `memory_update`, `pandoc_convert`,
   `sandbox_start|exec|stop|put_file|run|export`. `handler` tools are visible only if registered
   (`ToolRunner.names()`); change their description/enable state via `tools`, never the command.
+- Reasoning (`lib/llm/reasoning.js`): `reasoning_effort` ∈ `REASONING_LEVELS` (none minimal low medium high xhigh;
+  checked by `checkReasoning()` in `ModelRegistry.apply()`, `--reasoning`, `/think`), `reasoning_budget_tokens` ≥ 0
+  (0 = none). `Client.defaults` → request fields (nulls dropped; request `options` win); `Client.setReasoning()`
+  changes later requests only. Strata: `none|low|medium|high`, default `high`; also `reasoning_budget_tokens`.
 - Models (`llm.json`, fields in README §Модели): env `LOCAI_BASE_URL`/`LOCAI_MODEL`/`LOCAI_API_KEY` > model >
   `config.json`; missing `api_key_env` variable → `LlmError` naming it. Defined: `strata` (127.0.0.1:8081,
   `qwen3.8-flash-next-iq3_xxs`, selected), `ollama` (127.0.0.1:11434, qwen3:8b), `openai` (`OPENAI_API_KEY`).

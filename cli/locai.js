@@ -17,13 +17,15 @@
 //   --no-memory                        без памяти проекта (MEMORY.md)
 //   --no-sandbox                       без песочницы (инструменты sandbox_* не предлагаются)
 //   --no-think                         не показывать размышления модели
+//   --reasoning=LEVEL                  уровень рассуждений: none | minimal | low | medium | high | xhigh
+//                                      (вместо reasoning_effort модели в llm.json); в диалоге — /think LEVEL
 //
 // Песочницы сеанса останавливаются при любом выходе: /exit, конец ввода, ошибка, Ctrl+C, SIGTERM/SIGHUP.
 import readline from 'node:readline';
 import fs from 'node:fs';
 import { ROOT, SETTINGS, SETTINGS_FILE, loadConfig, resolveSettings } from '../config.js';
 import { ChatAgent, ProjectMemory } from '../lib/agent/index.js';
-import { Client, LlmError, ModelRegistry, mask } from '../lib/llm/index.js';
+import { Client, LlmError, ModelRegistry, REASONING_LEVELS, checkReasoning, mask } from '../lib/llm/index.js';
 import { SandboxError, SandboxManager } from '../lib/sandbox/index.js';
 import { len } from '../lib/support/text.js';
 import { DocTools, MemoryTools, ToolRegistry, ToolRunner } from '../lib/tools/index.js';
@@ -44,6 +46,7 @@ const USAGE = `
 Команды диалога:
   /help, /?        эта справка
   /reset           очистить историю (системный промпт, память и инструменты остаются)
+  /think [LEVEL]   уровень рассуждений: ${REASONING_LEVELS.join(' | ')} | default (как у модели в llm.json)
   /exit, /quit     выход (или Ctrl+D)
   Ctrl+C           во время ответа — прервать ответ; в приглашении — выход
   Память проекта: MEMORY.md в корне дописывается к системному промпту (--no-memory — отключить)
@@ -55,6 +58,7 @@ const USAGE = `
   node cli/locai.js llm           список моделей (* — выбранная)
   node cli/locai.js llm use NAME  выбрать модель по умолчанию
   node cli/locai.js --model=NAME  разово другая модель
+  node cli/locai.js --reasoning=LEVEL  разово другой уровень рассуждений (у модели — reasoning_effort в llm.json)
   node cli/locai.js config        настройки (storage/config.json)
 
 Инструменты (файлы проекта):
@@ -108,6 +112,10 @@ async function main() {
         return llmCommand(models, args.slice(1));
     }
     config = models.apply(config, typeof flags.model === 'string' ? flags.model : null);
+    if (flags.reasoning !== undefined) {
+        config.reasoning_effort = checkReasoning(flags.reasoning === true ? '' : flags.reasoning, '--reasoning');
+    }
+    const modelReasoning = config.reasoning_effort ?? null;
     const client = new Client(config);
 
     if (args[0] === 'test') {
@@ -144,6 +152,7 @@ async function main() {
     const printer = thinkingPrinter(out, tty, !flags['no-think']);
     const agent = new ChatAgent(client)
         .setContext(config.context_tokens, config.context_fill)
+        .setContextNotice(config.context_notice)
         .setCompaction(config.compact_tool_chars)
         .setFolding(config.chat_fold_at, config.chat_fold_to, config.chat_keep_turns, config.chat_fold_llm)
         .useMemory(memory);
@@ -209,6 +218,7 @@ async function main() {
     }
 
     out.write(`Модель: ${config.llm} (${await client.model()})`
+        + (client.reasoning() !== null ? `, рассуждения: ${client.reasoning()}` : '')
         + (client.proxyShown() ? `, прокси ${client.proxyShown()}` : '')
         + (runner === null ? '' : '. Инструменты: ' + runner.names().join(', '))
         + '. Команды: /help — справка, /reset — очистить историю, /exit — выход\n');
@@ -228,6 +238,17 @@ async function main() {
         } else if (line === '/reset') {
             agent.reset();
             out.write('История очищена\n');
+        } else if (line === '/think' || line.startsWith('/think ')) {
+            const arg = line.slice(6).trim();
+            try {
+                if (arg !== '') {
+                    client.setReasoning(arg === 'default' ? modelReasoning : checkReasoning(arg, '/think'));
+                }
+                out.write(`Рассуждения: ${client.reasoning() ?? 'как решит сервер (уровень не задан)'}`
+                    + (arg === '' ? `. Сменить: /think ${REASONING_LEVELS.join('|')}|default` : '') + '\n');
+            } catch (e) {
+                out.write(`${e instanceof Error ? e.message : e}\n`);
+            }
         } else if (line !== '') {
             rl.pause();
             try {
@@ -286,6 +307,10 @@ function llmCommand(models, args) {
             out.write(`    ${m.description}\n`);
         }
         out.write(`    ${m.base_url}  модель: ${m.model ?? '(первая с сервера)'}  поток: ${(m.stream ?? true) ? 'да' : 'нет'}\n`);
+        if (m.reasoning_effort || m.reasoning_budget_tokens) {
+            out.write(`    рассуждения: ${m.reasoning_effort ?? '(как у сервера)'}`
+                + (m.reasoning_budget_tokens ? `, не больше ${m.reasoning_budget_tokens} токенов` : '') + '\n');
+        }
         if (m.proxy) {
             out.write(`    прокси: ${mask(m.proxy)}\n`);
         }

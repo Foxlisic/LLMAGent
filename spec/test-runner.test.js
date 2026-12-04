@@ -75,7 +75,9 @@ function settings(sandboxDir) {
 
 /** Нормализация: временный проект, id песочниц и контейнеров, время */
 function norm(s) {
-    return String(s).replace(/locai-test-[0-9a-f]{8}/g, 'TEST').replace(/(?<![a-f0-9])[a-f0-9]{6}(?![a-f0-9])/g, 'ID')
+    // числа о контексте зависят от длины временных путей машины — точные значения проверяют agent.test.js и agent-golden
+    return String(s).replace(/\[контекст: занято \d+% \(≈\d+ из \d+ токенов\)\]/g, '[контекст: занято N% (≈U из L токенов)]')
+        .replace(/locai-test-[0-9a-f]{8}/g, 'TEST').replace(/(?<![a-f0-9])[a-f0-9]{6}(?![a-f0-9])/g, 'ID')
         .replace(/locai-(docker|sbproj)-\w+/g, 'TMP').replace(/за \d+\.\d с/g, 'за T с');
 }
 

@@ -113,7 +113,34 @@ test('агент в консоли: память проекта, вызов ин
     const [first, second] = llm.requests.slice(before).map((q) => q.body);
     assert.match(first.messages[0].content, /Тестовый проект\.[\s\S]*У тебя есть инструменты/);
     assert.ok(first.tools.length > 5);
-    assert.equal(second.messages.at(-1).content, 'привет из файла\n');
+    assert.match(second.messages.at(-1).content, /^привет из файла\n\n\n\[контекст: занято \d+% \(≈\d+ из 102400 токенов\)\]$/,
+        'к результату инструмента дописан занятый контекст (N2)');
+    assert.match(first.messages[0].content, /После результатов инструментов приходит строка \[контекст: занято N%/);
+});
+
+test('N3: уровень рассуждений — из llm.json, флаг --reasoning, /think в диалоге; неверный — ошибка', async () => {
+    llm.push({ sse: [delta({ content: 'a' }, 'stop')] });
+    await run(['--no-tools', '--no-memory', 'q']);
+    assert.equal(llm.requests.at(-1).body.reasoning_effort, 'high', 'strata в storage/llm.json: reasoning_effort high');
+
+    llm.push({ sse: [delta({ content: 'b' }, 'stop')] });
+    await run(['--no-tools', '--no-memory', '--reasoning=none', 'q']);
+    assert.equal(llm.requests.at(-1).body.reasoning_effort, 'none', 'флаг важнее llm.json');
+
+    const bad = await run(['--no-tools', '--no-memory', '--reasoning=turbo', 'q']);
+    assert.equal(bad.code, 1);
+    assert.match(bad.err, /--reasoning: уровень рассуждений «turbo» неизвестен\. Можно: none, minimal, low, medium, high, xhigh/);
+
+    llm.push({ sse: [delta({ content: 'c' }, 'stop')] }, { sse: [delta({ content: 'd' }, 'stop')] }, { sse: [delta({ content: 'e' }, 'stop')] });
+    const from = llm.requests.length;
+    const r = await run(['--no-tools', '--no-memory'], {}, '/think\n/think low\nq1\n/think nope\n/think default\nq2\n/think none\nq3\n/exit\n');
+    assert.equal(r.code, 0, r.err);
+    assert.match(r.out, /^Модель: strata \(mock\), рассуждения: high\./);
+    assert.match(r.out, /Рассуждения: high\. Сменить: \/think none\|minimal\|low\|medium\|high\|xhigh\|default\n/);
+    assert.match(r.out, /Рассуждения: low\n/);
+    assert.match(r.out, /\/think: уровень рассуждений «nope» неизвестен/);
+    const efforts = llm.requests.slice(from).filter((x) => x.url === '/v1/chat/completions').map((x) => x.body.reasoning_effort);
+    assert.deepEqual(efforts, ['low', 'high', 'none'], '/think default возвращает уровень модели из llm.json');
 });
 
 test('--models — список моделей сервера', async () => {
@@ -126,6 +153,7 @@ test('llm: список из storage/llm.json, пароль прокси скр�
     assert.equal(r.code, 0);
     assert.match(r.out, /^\* /m, 'выбранная помечена');
     assert.match(r.out, /Разово другая модель: --model=NAME/);
+    assert.match(r.out, /\* strata\n[^\n]*\n[^\n]*\n {4}рассуждения: high\n/, 'уровень рассуждений модели виден в списке');
     assert.ok(!/:[^*\s@]+@/.test(r.out.split('\n').filter((l) => l.includes('прокси')).join('\n')));
 });
 

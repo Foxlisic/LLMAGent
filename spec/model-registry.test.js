@@ -100,3 +100,21 @@ test('проверка llm.json', (t) => {
     fs.writeFileSync(s.cfg, '{oops');
     assert.throws(() => new ModelRegistry(s.llm, s.cfg, {}).selected(), /неверный JSON/);
 });
+
+test('N3: reasoning_effort и reasoning_budget_tokens модели → настройки клиента; неверные — ошибка с именем модели', (t) => {
+    const s = setup(t, { models: {
+        thinking: { base_url: 'http://h', reasoning_effort: 'LOW', reasoning_budget_tokens: 2048 },
+        plain: { base_url: 'http://h' },
+        bad: { base_url: 'http://h', reasoning_effort: 'turbo' },
+        badBudget: { base_url: 'http://h', reasoning_budget_tokens: -1 },
+        zero: { base_url: 'http://h', reasoning_effort: 'none', reasoning_budget_tokens: 0 },
+    } });
+    const reg = new ModelRegistry(s.llm, s.cfg, {});
+    const c = reg.apply({}, 'thinking');
+    assert.deepEqual([c.reasoning_effort, c.reasoning_budget_tokens], ['low', 2048], 'уровень приводится к нижнему регистру');
+    const p = reg.apply({}, 'plain');
+    assert.ok(!('reasoning_effort' in p) && !('reasoning_budget_tokens' in p), 'не задано — в запрос не идёт, решает сервер');
+    assert.deepEqual([reg.apply({}, 'zero').reasoning_effort, 'reasoning_budget_tokens' in reg.apply({}, 'zero')], ['none', false]);
+    assert.throws(() => reg.apply({}, 'bad'), (e) => e instanceof LlmError && /модель «bad»: уровень рассуждений «turbo» неизвестен\. Можно: none, minimal, low, medium, high, xhigh/.test(e.message));
+    assert.throws(() => reg.apply({}, 'badBudget'), /модель «badBudget»: reasoning_budget_tokens — целое число ≥ 0, а не -1/);
+});

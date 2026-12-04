@@ -188,3 +188,24 @@ test('parseSseLine и consumeChunk отдельно', () => {
     consumeChunk({ error: 'plain' }, st, () => {});
     assert.equal(st.error, 'plain');
 });
+
+test('N3: reasoning_effort и бюджет уходят в запрос; setReasoning() меняет следующие запросы; options важнее', async () => {
+    const c = new Client({ base_url: llm.url, model: 'm', stream: false, reasoning_effort: 'low', reasoning_budget_tokens: 1024 });
+    llm.push({ json: completion('ok') });
+    await c.chat([{ role: 'user', content: 'x' }]);
+    assert.equal(last().body.reasoning_effort, 'low');
+    assert.equal(last().body.reasoning_budget_tokens, 1024);
+    assert.equal(c.reasoning(), 'low');
+    c.setReasoning('none');
+    llm.push({ json: completion('ok') });
+    await c.chat([{ role: 'user', content: 'x' }]);
+    assert.equal(last().body.reasoning_effort, 'none');
+    c.setReasoning(null);
+    llm.push({ json: completion('ok') });
+    await c.chat([{ role: 'user', content: 'x' }], { reasoning_effort: 'high' });
+    assert.equal(last().body.reasoning_effort, 'high', 'параметр запроса (options теста) важнее');
+    const plain = new Client({ base_url: llm.url, model: 'm', stream: false, reasoning_budget_tokens: 0 });
+    llm.push({ json: completion('ok') });
+    await plain.chat([{ role: 'user', content: 'x' }]);
+    assert.ok(!('reasoning_effort' in last().body) && !('reasoning_budget_tokens' in last().body), 'не задано — полей нет');
+});

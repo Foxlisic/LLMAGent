@@ -35,7 +35,8 @@ export const SETTINGS = {
 
     tools_root: { type: '?string', default: null, help: 'корень, внутри которого инструменты видят файлы; null — LOCAI_TOOLS_ROOT или текущая папка (флаг --root важнее)' },
     tool_timeout: { type: 'number', default: 20, min: 1, help: 'секунд на один вызов инструмента' },
-    max_tool_steps: { type: 'integer', default: 64, min: 1, help: 'раундов вызовов инструментов на один вопрос (песочнице нужно больше шагов)' },
+    max_tool_steps: { type: 'integer', default: 0, min: 0, help: 'раундов вызовов инструментов на один вопрос; 0 — без лимита (тогда останавливает только лимит контекста context_fill)' },
+    context_notice: { type: 'boolean', default: true, help: 'после результатов инструментов сообщать модели, сколько процентов контекста занято (до лимита context_fill) — чтобы она планировала работу' },
     compact_tool_chars: { type: 'integer', default: 2000, min: 0, help: 'результаты инструментов длиннее (символов) видны модели один шаг, затем убираются из истории; 0 — не сжимать' },
     chat_fold_at: { type: 'number', default: 0.6, min: 0, max: 1, help: 'доля лимита контекста, после которой ранние ходы сворачиваются в сводку; 0 — выключено' },
     chat_fold_to: { type: 'number', default: 0.3, min: 0, max: 1, help: 'до какой доли лимита сворачивать' },
@@ -134,6 +135,7 @@ export function loadConfig({ file = SETTINGS_FILE, env = process.env } = {}) {
         tools_root: /** @type {string} */ (v.tools_root),
         tool_timeout: /** @type {number} */ (v.tool_timeout),
         max_tool_steps: /** @type {number} */ (v.max_tool_steps),
+        context_notice: /** @type {boolean} */ (v.context_notice),
         compact_tool_chars: /** @type {number} */ (v.compact_tool_chars),
         chat_fold_at: /** @type {number} */ (v.chat_fold_at),
         chat_fold_to: /** @type {number} */ (v.chat_fold_to),

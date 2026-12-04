@@ -58,7 +58,9 @@ Errors: `ToolFailure` → text for the model; `LlmError`/`SandboxError` → STDE
 
 - Context: `context_tokens` × `context_fill` (llm.json wins); tool results > `compact_tool_chars` (2000) are
   stubbed after the model has seen them; old turns fold at 0.6 → 0.3 of the limit, last 2 turns kept.
-- `max_tool_steps` 64 per question · tool output 8000 chars by default · `read_file` ≤ 32 KiB.
+- `max_tool_steps` 0 = no step limit (only the context limit stops tools) · `context_notice`: the last tool
+  result before each request gets `[контекст: занято N% …]` of the limit · tool output 8000 chars by default ·
+  `read_file` ≤ 32 KiB. Reasoning level per model: `reasoning_effort` in `llm.json`, `--reasoning`, `/think`.
 - `MEMORY.md` ≤ `memory_max_bytes` 32768 — keep it far below; details go to `INTERNALS.md`/`ISSUE.md`.
 - Sandbox (PHP + composer + sqlite + Node 22/npm + rg): 2 containers, 1g, network `none` by default (`bridge` allowed), export ≤ 300 files / 10 MiB.
 

@@ -215,3 +215,51 @@ test('ProjectMemory: имена, лимит 0, пустой файл, обрез
     const project = ProjectMemory.load(path.dirname(cfg.tools_file) + '/..');
     assert.ok(project && !project.truncated, 'память самого проекта влезает в лимит');
 });
+
+test('N1: max_tool_steps = 0 — без лимита шагов; тормоз — только лимит контекста', async (t) => {
+    const { agent } = setup(t);
+    agent.useTools(agent._tools, 0);
+    const from = llm.requests.length;
+    for (let i = 1; i <= 7; i++) llm.push(callsReply(toolCall(`s${i}`, 'head_file', { path: 'a.txt', lines: 1 })));
+    llm.push({ json: completion('итог после 7 вызовов') });
+    const r = await agent.ask('читай');
+    assert.equal(r.content, 'итог после 7 вызовов');
+    const sent = bodies(from);
+    assert.equal(sent.length, 8, 'лимита 4 из setup нет — 7 раундов инструментов + ответ');
+    assert.ok(sent.every((b) => Array.isArray(b.tools)), 'инструменты предлагались в каждом запросе');
+    assert.ok(sent.every((b) => !b.messages.some((m) => /исчерпан/.test(m.content ?? ''))), 'пояснения о лимите шагов нет');
+});
+
+test('N2: занятый контекст — к последнему результату перед запросом; подсказка в системном промпте; выключается', async (t) => {
+    const { agent } = setup(t);
+    agent.setContextNotice(true);
+    const from = llm.requests.length;
+    llm.push(callsReply(toolCall('n1', 'head_file', { path: 'a.txt', lines: 1 }), toolCall('n2', 'head_file', { path: 'a.txt', lines: 2 })));
+    llm.push({ json: completion('готово') });
+    await agent.ask('прочитай');
+    const [first, second] = bodies(from);
+    assert.match(first.messages[0].content, /\nПосле результатов инструментов приходит строка \[контекст: занято N% …\]/);
+    const toolMsgs = second.messages.filter((m) => m.role === 'tool');
+    assert.equal(toolMsgs[0].content, 'строка\n', 'строка о контексте — только у последнего результата шага');
+    const m = /^строка\nстрока\n\n\n\[контекст: занято (\d+)% \(≈(\d+) из 102400 токенов\)\]$/.exec(toolMsgs[1].content);
+    assert.ok(m, toolMsgs[1].content);
+    assert.equal(Number(m[1]), Math.round((Number(m[2]) / 102400) * 100));
+    assert.equal(first.messages[0].content, second.messages[0].content, 'системный промпт не меняется между запросами');
+    assert.equal(agent.archive().render(4).includes('[контекст:'), false, 'в архив (оригиналы) строка не попадает');
+
+    const off = setup(t).agent;
+    const from2 = llm.requests.length;
+    llm.push(callsReply(toolCall('o1', 'head_file', { path: 'a.txt', lines: 1 })), { json: completion('ok') });
+    await off.ask('прочитай');
+    const [o1, o2] = bodies(from2);
+    assert.doesNotMatch(o1.messages[0].content, /\[контекст: занято/);
+    assert.equal(o2.messages.at(-1).content, 'строка\n', 'выключено (по умолчанию в BaseAgent) — без строки');
+});
+
+test('N2: contextNote — проценты, округление и потолок 100', async () => {
+    const { contextNote } = await import('../lib/agent/index.js');
+    assert.equal(contextNote(512, 1024), '\n\n[контекст: занято 50% (≈512 из 1024 токенов)]');
+    assert.equal(contextNote(5, 1000), '\n\n[контекст: занято 1% (≈5 из 1000 токенов)]');
+    assert.equal(contextNote(2000, 1000), '\n\n[контекст: занято 100% (≈2000 из 1000 токенов)]');
+    assert.equal(contextNote(1, 0), '\n\n[контекст: занято 100% (≈1 из 0 токенов)]');
+});

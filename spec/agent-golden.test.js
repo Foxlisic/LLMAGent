@@ -19,7 +19,7 @@ function agentAt(root) {
     new DocTools(runner.root()).register(runner);
     new MemoryTools(runner.root(), cfg.memory_edit_files, cfg.memory_file, cfg.memory_max_bytes).register(runner);
     return new ChatAgent(new Client({ base_url: 'http://127.0.0.1:9', model: 'm' }))
-        .setContext(128000, 0.8).setCompaction(2000).setFolding(0.6, 0.3, 2, false)
+        .setContext(128000, 0.8).setContextNotice(true).setCompaction(2000).setFolding(0.6, 0.3, 2, false)
         .useMemory(ProjectMemory.load(root)).useTools(runner, 64);
 }
 

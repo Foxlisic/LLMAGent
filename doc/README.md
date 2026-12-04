@@ -22,6 +22,7 @@
 | 26 | [step26-sandbox-node.md](step26-sandbox-node.md) | Итерация 6, часть 2: Node.js 22 + npm в образе песочницы |
 | 27 | [step27-sandbox-rg-memory.md](step27-sandbox-rg-memory.md) | Песочница: ripgrep в образе, память 1g; тесты search без rg пропускаются |
 | 28 | [step28-remove-php.md](step28-remove-php.md) | Итерация 7: PHP-версия удалена; сверка с PHP → эталоны `spec/golden/`; Makefile и документация под Node; таймаут песочницы 120/600 с |
+| 29 | [step29-steps-context-reasoning.md](step29-steps-context-reasoning.md) | N1–N3: без лимита шагов по умолчанию; модель видит занятый контекст; уровень рассуждений на модель (`--reasoning`, `/think`) |
 
 ## Шаблон
 

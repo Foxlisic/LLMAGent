@@ -4,6 +4,7 @@
 //   node cli/locai.js llm [use NAME]   модели из storage/llm.json / выбрать по умолчанию
 //   node cli/locai.js config           настройки (storage/config.json): значения, откуда взяты, пояснения
 //   node cli/locai.js tools ...        инструменты: list | add | edit NAME | remove NAME | enable NAME | disable NAME
+//   node cli/locai.js sandbox ...      песочницы в Docker (build | start | exec | put | export | list | stop | cleanup)
 //   node cli/locai.js --models         список моделей на сервере выбранной модели
 //   node cli/locai.js "вопрос"         один вопрос, ответ потоком
 //   node cli/locai.js                  диалог (/help — справка, /reset — очистить историю, /exit — выход)
@@ -12,19 +13,28 @@
 //   --root=DIR                         корень для инструментов и памяти (иначе tools_root из config.json)
 //   --no-tools                         без инструментов
 //   --no-memory                        без памяти проекта (MEMORY.md)
+//   --no-sandbox                       без песочницы (инструменты sandbox_* не предлагаются)
 //   --no-think                         не показывать размышления модели
 //
-// Перенос с PHP идёт по шагам: песочница (sandbox_*), pandoc и тесты агента пока только в php bin/chat.php.
+// Перенос с PHP идёт по шагам: pandoc и тесты агента пока только в php bin/chat.php.
+// Песочницы сеанса останавливаются при любом выходе: /exit, конец ввода, ошибка, Ctrl+C, SIGTERM/SIGHUP.
 import readline from 'node:readline';
-import { SETTINGS, SETTINGS_FILE, loadConfig, resolveSettings } from '../config.js';
+import fs from 'node:fs';
+import { ROOT, SETTINGS, SETTINGS_FILE, loadConfig, resolveSettings } from '../config.js';
 import { ChatAgent, ProjectMemory } from '../lib/agent/index.js';
 import { Client, LlmError, ModelRegistry, mask } from '../lib/llm/index.js';
+import { SandboxError, SandboxManager } from '../lib/sandbox/index.js';
 import { len } from '../lib/support/text.js';
 import { DocTools, MemoryTools, ToolRegistry, ToolRunner } from '../lib/tools/index.js';
+import { SandboxTools } from '../lib/tools/sandbox-tools.js';
 import { formatStats, parseArgs, thinkingPrinter } from './output.js';
+import { SandboxCommand } from './sandbox-command.js';
 import { ToolsCommand } from './tools-command.js';
 
-const PHP_ONLY = ['sandbox', 'test', 'pandoc'];
+const PHP_ONLY = ['test', 'pandoc'];
+
+/** @type {Array<() => Promise<void>>} что сделать перед выходом (остановить песочницы сеанса) */
+const onExit = [];
 
 const USAGE = `
 Команды диалога:
@@ -48,7 +58,16 @@ const USAGE = `
   node cli/locai.js --root=DIR "вопрос"   искать и читать файлы в DIR
   node cli/locai.js --no-tools "вопрос"   без инструментов
 
-Песочница, pandoc, тесты агента — пока php bin/chat.php (перенос идёт по шагам).
+Песочница в Docker:
+  node cli/locai.js sandbox build [--php=8.3]        собрать образ
+  node cli/locai.js sandbox start [--root=DIR]       запустить (проект → /tmp/workspace)
+  node cli/locai.js sandbox exec ID "команда"        выполнить внутри
+  node cli/locai.js sandbox put ID PATH < файл       записать файл внутрь
+  node cli/locai.js sandbox export ID PATH [--dest=] перенести в проект (без удалений)
+  node cli/locai.js sandbox list | stop ID|all | cleanup
+  node cli/locai.js --no-sandbox "вопрос"            без инструментов sandbox_*
+
+pandoc и тесты агента — пока php bin/chat.php (перенос идёт по шагам).
 Подробнее — в README.md`;
 
 async function main() {
@@ -60,12 +79,16 @@ async function main() {
     let config = loadConfig();
 
     if (PHP_ONLY.includes(args[0] ?? '')) {
-        process.stderr.write(`«${args[0]}» пока есть только в PHP-версии: php bin/chat.php ${args.join(' ')}\n`);
+        process.stderr.write(`«${args[0]}» пока есть только в PHP-версии: php bin/chat.php ${process.argv.slice(2).join(' ')}\n`);
         return 2;
     }
 
     if (args[0] === 'config') {
         return configCommand();
+    }
+    if (args[0] === 'sandbox') {
+        const manager = new SandboxManager(config.docker_file, ROOT, config.sandbox_dir);
+        return new SandboxCommand(manager, flags, config.tools_root).run(args.slice(1));
     }
     const registry = new ToolRegistry(config.tools_file, config.allowed_commands);
     if (args[0] === 'tools') {
@@ -99,6 +122,7 @@ async function main() {
         }
     };
 
+    const printer = thinkingPrinter(out, tty, !flags['no-think']);
     const agent = new ChatAgent(client)
         .setContext(config.context_tokens, config.context_fill)
         .setCompaction(config.compact_tool_chars)
@@ -111,10 +135,23 @@ async function main() {
         runner = new ToolRunner(registry, root, config.tool_timeout);
         new DocTools(runner.root()).register(runner);
         new MemoryTools(runner.root(), config.memory_edit_files, config.memory_file, config.memory_max_bytes).register(runner);
+
+        if (!flags['no-sandbox'] && fs.existsSync(config.docker_file)) {
+            const sandbox = new SandboxTools(
+                new SandboxManager(config.docker_file, ROOT, config.sandbox_dir),
+                runner.root(),
+                (msg) => {
+                    printer.end();
+                    out.write(dim(`[sandbox] ${msg}`) + '\n');
+                },
+            );
+            sandbox.register(runner);
+            await sandbox.cleanup(); // песочницы упавших ранее агентов
+            onExit.push(() => sandbox.shutdown());
+        }
         agent.useTools(runner, config.max_tool_steps);
     }
 
-    const printer = thinkingPrinter(out, tty, !flags['no-think']);
     agent.onNotice((text) => {
         printer.end();
         out.write(dim(`[context] ${text}`) + '\n');
@@ -173,7 +210,7 @@ async function main() {
             try {
                 await ask(line);
             } catch (e) {
-                if (!(e instanceof LlmError)) {
+                if (!(e instanceof LlmError) && !(e instanceof SandboxError)) {
                     throw e;
                 }
                 out.write(`\nОшибка: ${e.message}\n`);
@@ -239,10 +276,40 @@ function llmCommand(models, args) {
     return 0;
 }
 
+/**
+ * Перед выходом — остановить песочницы сеанса (один раз, даже если сигналы приходят повторно).
+ * @param {number} code
+ */
+let exiting = false;
+async function finish(code) {
+    if (exiting) {
+        return;
+    }
+    exiting = true;
+    for (const task of onExit.splice(0)) {
+        try {
+            await task();
+        } catch {
+            // выход важнее: ошибка остановки уже показана через лог песочницы
+        }
+    }
+    process.exit(code);
+}
+
+// SIGTERM / SIGHUP (закрыли терминал, kill) — тоже с остановкой песочниц. SIGINT обрабатывает диалог:
+// во время ответа он прерывает ответ, в приглашении — завершает диалог.
+for (const signal of /** @type {const} */ (['SIGTERM', 'SIGHUP'])) {
+    process.on(signal, () => {
+        process.stdout.write('\n');
+        void finish(130);
+    });
+}
+
 main().then(
-    (code) => process.exit(code),
+    (code) => finish(code),
     (e) => {
-        process.stderr.write(`Ошибка: ${e instanceof LlmError ? e.message : (e?.stack ?? e)}\n`);
-        process.exit(1);
+        const known = e instanceof LlmError || e instanceof SandboxError;
+        process.stderr.write(`Ошибка: ${known ? e.message : (e?.stack ?? e)}\n`);
+        return finish(1);
     },
 );

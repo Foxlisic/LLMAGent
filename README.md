@@ -77,9 +77,13 @@ node cli/locai.js --root=DIR --no-memory "вопрос"   # флаги как у
   архив `#N`, память проекта), `doc_outline`/`doc_section`, `memory_update`, `note`, `read_chat_message`,
   `search_chat`; консольный диалог — полноценный агент. Сверка с PHP: системный промпт, оценка контекста,
   сжатие, сводка, правки памяти совпадают (`spec/agent-parity.test.js`). Новое: отмена ответа (`{signal}`,
-  Ctrl+C) — вызовы инструментов из прерванного ответа не выполняются.
+  Ctrl+C) — вызовы инструментов из прерванного ответа не выполняются;
+- шаг 4 — `lib/sandbox/`: песочница в Docker (запуск, команды, запись файлов, перенос в проект без удалений),
+  инструменты `sandbox_*` в диалоге (`--no-sandbox` — без них; песочницы сеанса останавливаются при выходе),
+  команда `node cli/locai.js sandbox build|start|exec|put|export|list|stop|cleanup` — как в PHP. Сверка с
+  PHP на подставном docker: ответы инструментов и вызовы docker совпадают (`spec/sandbox-parity.test.js`).
 
-Пока только `php bin/chat.php`: песочница (`sandbox`, инструменты `sandbox_*`), `pandoc`, `test`.
+Пока только `php bin/chat.php`: `pandoc`, `test`.
 
 Отличия от PHP: пароль прокси нигде не показывается (`user:***`), `stream()`/`chat()` принимают
 `{signal}` для отмены.

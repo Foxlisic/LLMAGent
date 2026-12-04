@@ -20,7 +20,8 @@
       настройки Node — в `storage/config.json` (схема в `config.js`), команда `config`; сверка с PHP (`spec/parity.test.js`).
 - [x] 3. `lib/agent/`: `BaseAgent` (цикл, контекст, лимиты), сжатие, сворачивание, архив, память; `doc_*`, `memory_update`, `note`;
       консольный диалог через агента; сверка с PHP (`spec/agent-parity.test.js`).
-- [ ] 4. `lib/sandbox/`: `SandboxManager`, `ProjectExporter`, инструменты `sandbox_*`, команда `sandbox`.
+- [x] 4. `lib/sandbox/`: `SandboxManager`, `ProjectExporter`, инструменты `sandbox_*`, команда `sandbox`;
+      сверка с PHP на подставном docker (`spec/sandbox-parity.test.js`).
 - [ ] 5. pandoc: `pandoc_convert`, `pandoc check`.
 - [ ] 6. Тесты агента (`tests.json`, команда `test`); профиль `node` в песочнице (Node в образе) — чтобы модель
       гоняла `npm run check` в песочнице.

@@ -11,6 +11,12 @@
 
 ## 2026-12-04
 
+- **Перенос на Node.js, шаг 4 (step23).** `lib/sandbox/` — песочница 1:1 с PHP (`SandboxManager`,
+  `ProjectExporter`), инструменты `sandbox_*`, команда `sandbox`; песочницы сеанса останавливаются при выходе.
+  Тесты — на подставном docker (Docker-демон не нужен), сверка с PHP: ответы и вызовы docker совпадают.
+  PHP: `processAlive` считает живыми и Node-владельцев. Проверено: `npm run check` (tsc + 118 тестов),
+  `make offline`. Подробно: `doc/step23-node-sandbox.md`.
+
 - **Перенос на Node.js, шаг 3 (step22).** `lib/agent/` — агент 1:1 с PHP (цикл с инструментами, лимиты, оценка
   контекста, сжатие, сворачивание, архив, память), `doc_*`, `memory_update`, `note`, `read_chat_message`,
   `search_chat`; консольный диалог через агента. Сверка с PHP: системный промпт, оценка контекста, сжатие,

@@ -130,9 +130,9 @@ test('llm: список из storage/llm.json, пароль прокси скр�
 });
 
 test('подкоманды, которых ещё нет в Node, — честное сообщение', async () => {
-    const r = await run(['sandbox', 'list']);
+    const r = await run(['test', '--list']);
     assert.equal(r.code, 2);
-    assert.match(r.err, /только в PHP-версии: php bin\/chat\.php sandbox list/);
+    assert.match(r.err, /только в PHP-версии: php bin\/chat\.php test --list/);
 });
 
 test('сервер недоступен — ошибка и код 1', async () => {

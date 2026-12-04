@@ -457,7 +457,8 @@ final class SandboxManager
         if ($cmdline === false) {
             return function_exists('posix_kill') && @posix_kill($pid, 0); // не Linux — хотя бы так
         }
-        return str_contains($cmdline, 'php');
+        // владелец — сеанс PHP или Node (cli/locai.js, GUI на Electron); pid мог достаться чужому процессу
+        return (bool)preg_match('/php|node|electron/i', $cmdline);
     }
 
     /** docker-compose.yml (JSON — это валидный YAML) */

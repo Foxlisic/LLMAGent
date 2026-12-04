@@ -118,3 +118,12 @@ Rules for porting PHP → Node (plan: `ISSUE.md` § Перенос на Node.js)
   PHP: a cancelled answer (`{signal}`) ends the loop without running its tool calls. `history()` returns a
   copy; the archive stores copies.
 - `spec/helpers/mock-llm.js`: `route(body)` answers matching requests before the queue (e.g. fold summaries).
+- Sandbox tests run without a Docker daemon: `spec/fixtures/fake-docker.js` (put first in `PATH` by
+  `spec/helpers/fake-docker.js`) keeps containers as folders, runs `exec` for real with `/tmp/…` and `/project`
+  remapped, logs every call (args, stdin, compose). Failure modes via env: `FAKE_DOCKER_DOWN`,
+  `FAKE_DOCKER_NO_IMAGE`, `FAKE_DOCKER_UP_FAIL`. Parity scenarios must first assert success — identical
+  failures in PHP and Node otherwise pass as "equal". Real Docker (network, limits) is checked by hand on a machine with Docker.
+- Sandbox owner = pid of the PHP or Node process; `processAlive()` in both versions accepts a cmdline
+  containing `php|node|electron`, so either version's `cleanup()` keeps the other's live sandboxes.
+  `cli/locai.js` stops session sandboxes on exit, errors, SIGTERM/SIGHUP (`onExit`); GUI calls
+  `SandboxTools.shutdown()`.

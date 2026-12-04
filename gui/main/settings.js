@@ -1,6 +1,7 @@
 // @ts-check
 // Свойства проекта, папки и чата (окно). Одинаковый набор на всех уровнях:
 //   prompt          — главный системный промпт (ChatAgent);
+//   prompts         — остальные части системного промпта и промпт сжатия диалога (lib/agent/prompts.js), ключ → текст;
 //   tools_off       — выключенные инструменты (по умолчанию включены все из storage/tool.json);
 //   model           — модель из storage/llm.json;
 //   reasoning       — уровень рассуждений (reasoning_effort); null — как у модели в llm.json;
@@ -13,20 +14,23 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig } from '../../config.js';
 import { DEFAULT_PROMPT } from '../../lib/agent/chat-agent.js';
+import { DEFAULT_PROMPTS, PROMPT_PARTS } from '../../lib/agent/prompts.js';
 import { ModelRegistry } from '../../lib/llm/index.js';
 import { REASONING_LEVELS } from '../../lib/llm/reasoning.js';
 import { ToolRegistry } from '../../lib/tools/registry.js';
 
 /**
- * @typedef {{prompt: string, tools_off: string[], model: string, reasoning: ?string, docker_profile: ?string,
+ * @typedef {{prompt: string, prompts: Record<string, string>, tools_off: string[], model: string, reasoning: ?string, docker_profile: ?string,
  *   root: string}} Values
  * @typedef {{name: string, description: string}} Option
  * @typedef {Option & {reasoning: ?string}} ModelOption  reasoning — reasoning_effort модели в llm.json
  * @typedef {{name: string, label: string, description: string}} ToolOption
- * @typedef {{models: ModelOption[], reasoning: string[], profiles: Option[], tools: ToolOption[]}} Options
+ * @typedef {{key: string, title: string, where: string}} PromptOption
+ * @typedef {{models: ModelOption[], reasoning: string[], profiles: Option[], tools: ToolOption[],
+ *   prompts: PromptOption[]}} Options
  */
 
-export const FIELDS = /** @type {const} */ (['prompt', 'tools_off', 'model', 'reasoning', 'docker_profile', 'root']);
+export const FIELDS = /** @type {const} */ (['prompt', 'prompts', 'tools_off', 'model', 'reasoning', 'docker_profile', 'root']);
 
 export class SettingsCatalog {
     /**
@@ -65,13 +69,17 @@ export class SettingsCatalog {
         return {
             defaults: {
                 prompt: DEFAULT_PROMPT,
+                prompts: { ...DEFAULT_PROMPTS },
                 tools_off: [],
                 model: registry.selected(),
                 reasoning: null,
                 docker_profile: defaultProfile,
                 root: this._root ?? config.tools_root ?? process.cwd(),
             },
-            options: { models, reasoning: [...REASONING_LEVELS], profiles, tools },
+            options: {
+                models, reasoning: [...REASONING_LEVELS], profiles, tools,
+                prompts: PROMPT_PARTS.map(({ key, title, where }) => ({ key, title, where })),
+            },
         };
     }
 
@@ -86,6 +94,11 @@ export class SettingsCatalog {
         const out = { ...defaults };
         for (const f of FIELDS) {
             if (stored && Object.hasOwn(stored, f)) out[f] = stored[f];
+        }
+        // части промпта: свои поверх встроенных (неизвестные ключи — отбрасываются)
+        out.prompts = { ...defaults.prompts };
+        for (const [k, text] of Object.entries(stored?.prompts ?? {})) {
+            if (Object.hasOwn(defaults.prompts, k) && typeof text === 'string') out.prompts[k] = text;
         }
         return /** @type {Values} */ (out);
     }
@@ -102,6 +115,16 @@ export class SettingsCatalog {
 
         const prompt = typeof values.prompt === 'string' ? values.prompt.replace(/\r\n/g, '\n').trim() : '';
         if (prompt !== '' && prompt !== defaults.prompt) out.prompt = prompt;
+
+        /** @type {Record<string, string>} */
+        const parts = {};
+        const given = values.prompts && typeof values.prompts === 'object' ? values.prompts : {};
+        for (const [k, raw] of Object.entries(given)) {
+            if (!Object.hasOwn(defaults.prompts, k)) throw new Error(`Нет части промпта «${k}»`);
+            const text = typeof raw === 'string' ? raw.replace(/\r\n/g, '\n').trim() : '';
+            if (text !== '' && text !== defaults.prompts[k]) parts[k] = text;
+        }
+        if (Object.keys(parts).length > 0) out.prompts = parts;
 
         if (!Array.isArray(values.tools_off)) throw new Error('Инструменты: ожидается список');
         const known = new Set(options.tools.map((t) => t.name));

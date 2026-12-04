@@ -84,7 +84,8 @@ function renderSettings(s) {
   const own = new Set(s.own);
   const v = s.values;
   const d = s.defaults;
-  const rerender = (values, ownNow) => renderSettings({ ...s, values, own: ownNow });
+  const ownParts = new Set(s.ownPrompts ?? []);
+  const rerender = (values, ownNow, ownPartsNow = [...ownParts]) => renderSettings({ ...s, values, own: ownNow, ownPrompts: ownPartsNow });
   const resetField = (name) => () => {
     const values = { ...collect(), [name]: d[name] };
     rerender(values, [...own].filter((n) => n !== name));
@@ -135,6 +136,33 @@ function renderSettings(s) {
   prompt.rows = 6;
   prompt.value = v.prompt;
 
+  // Остальные части системного промпта и промпт сжатия — свёрнутыми блоками (свои — раскрыты)
+  const parts = node('div', 'settings-parts');
+  for (const part of s.options.prompts) {
+    const box = node('details', 'settings-part');
+    box.open = ownParts.has(part.key);
+    const sum = node('summary', 'settings-label');
+    sum.append(node('span', null, part.title));
+    sum.append(node('span', `settings-badge${ownParts.has(part.key) ? ' own' : ''}`, ownParts.has(part.key) ? 'своё' : 'по умолчанию'));
+    if (ownParts.has(part.key)) {
+      const b = node('button', 'link-btn', 'Сбросить');
+      b.type = 'button';
+      b.addEventListener('click', (e) => {
+        e.preventDefault();
+        const values = collect();
+        values.prompts[part.key] = d.prompts[part.key];
+        rerender(values, [...own], [...ownParts].filter((k) => k !== part.key));
+      });
+      sum.append(b);
+    }
+    const area = node('textarea', 'settings-input settings-prompt');
+    area.dataset.part = part.key;
+    area.rows = Math.min(10, Math.max(3, Math.ceil(v.prompts[part.key].length / 110)));
+    area.value = v.prompts[part.key];
+    box.append(sum, area, node('div', 'settings-hint', `Когда добавляется: ${part.where}. Пусто — встроенный текст`));
+    parts.append(box);
+  }
+
   // Инструменты: включены все, кроме tools_off
   const off = new Set(v.tools_off);
   const tools = node('div', 'settings-tools');
@@ -177,7 +205,8 @@ function renderSettings(s) {
     field('Модель', model, { own: own.has('model'), reset: resetField('model'), hint: 'Из storage/llm.json' }),
     field('Рассуждения', reasoning, { own: own.has('reasoning'), reset: resetField('reasoning'), hint: 'Уровень рассуждений (reasoning_effort): меньше — быстрее ответ, больше — тщательнее. По умолчанию — как у модели в llm.json' }),
     ...(profile ? [field('Профиль песочницы', profile, { own: own.has('docker_profile'), reset: resetField('docker_profile'), hint: 'Из storage/docker.json — с ним запускается sandbox_start, если модель не указала другой' })] : []),
-    field('Главный системный промпт', prompt, { own: own.has('prompt'), reset: resetField('prompt'), hint: 'К нему агент сам добавляет правила инструментов и память проекта. Пусто — по умолчанию' }),
+    field('Главный системный промпт', prompt, { own: own.has('prompt'), reset: resetField('prompt'), hint: 'Начало системного промпта. За ним агент добавляет части ниже (память проекта, правила инструментов). Пусто — по умолчанию' }),
+    field('Части системного промпта', parts, { own: ownParts.size > 0, hint: 'Добавляются после главного промпта в этом порядке, каждая — когда включено то, к чему она относится' }),
     field('Инструменты', toolsBox, { own: own.has('tools_off'), reset: resetField('tools_off'), hint: 'По умолчанию включены все. Выключенные модель не видит' }),
     actions,
   );
@@ -210,6 +239,7 @@ function collect() {
     reasoning: f.querySelector('[name=reasoning]').value || null,
     docker_profile: f.querySelector('[name=docker_profile]')?.value ?? null,
     prompt: f.querySelector('[name=prompt]').value,
+    prompts: Object.fromEntries([...f.querySelectorAll('textarea[data-part]')].map((a) => [a.dataset.part, a.value])),
     tools_off: [...f.querySelectorAll('input[name=tool]')].filter((cb) => !cb.checked).map((cb) => cb.value),
   };
 }

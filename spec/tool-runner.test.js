@@ -168,3 +168,16 @@ test('обработчики: регистрация, описание, подс
     assert.equal(await call('note', { text: 'x'.repeat(500) }, 50), 'Сохранено: ' + 'x'.repeat(89)
         + '\n\n[Обрезано: показано 1 строк, всего 511 символов. Сузь запрос — точнее шаблон или путь.]', 'лимит не меньше 100');
 });
+
+test('setPrompts: подсказка обработчика заменяется своей по ключу; без своей — встроенная', async (t) => {
+    const { loadConfig } = await import('../config.js');
+    const { ToolRegistry } = await import('../lib/tools/registry.js');
+    const { DocTools, HINT } = await import('../lib/tools/doc-tools.js');
+    const cfg = loadConfig({ env: {} });
+    const { root } = project(t);
+    const runner = new ToolRunner(new ToolRegistry(cfg.tools_file, cfg.allowed_commands), root, 5);
+    new DocTools(runner.root()).register(runner);
+    assert.equal(runner.hints(), HINT);
+    runner.setPrompts({ docs: 'Свои правила для .md.' });
+    assert.equal(runner.hints(), 'Свои правила для .md.');
+});

@@ -1083,3 +1083,11 @@ body.maximized .icon-restore  { display: block; }
 
 #menu { max-width: 340px; }
 .menu { max-height: calc(100vh - 16px); overflow-y: auto; }
+
+/* Части системного промпта — свёрнутые блоки */
+.settings-parts { display: flex; flex-direction: column; gap: 4px; }
+.settings-part > summary { cursor: pointer; margin-bottom: 0; padding: 3px 0; font-weight: 400; }
+.settings-part[open] > summary { margin-bottom: 4px; }
+.settings-part > .settings-hint { margin-bottom: 8px; }
+.settings-part > summary::before { content: '▸'; color: #999; width: 10px; }
+.settings-part[open] > summary::before { content: '▾'; }

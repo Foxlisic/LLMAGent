@@ -263,3 +263,30 @@ test('N2: contextNote — проценты, округление и потоло
     assert.equal(contextNote(2000, 1000), '\n\n[контекст: занято 100% (≈2000 из 1000 токенов)]');
     assert.equal(contextNote(1, 0), '\n\n[контекст: занято 100% (≈1 из 0 токенов)]');
 });
+
+test('свои части промпта (свойства в окне): память, инструменты, контекст, подсказки; без них — прежний текст', async (t) => {
+    const { ChatAgent } = await import('../lib/agent/index.js');
+    const { ProjectMemory } = await import('../lib/agent/project-memory.js');
+    const { DEFAULT_PROMPTS } = await import('../lib/agent/prompts.js');
+    const { ToolRunner } = await import('../lib/tools/runner.js');
+    const { BASIC, project, registryWith } = await import('./helpers/tools.js');
+    const { registry } = registryWith(t, BASIC);
+    const p = project(t);
+    const fsm = await import('node:fs');
+    fsm.writeFileSync(`${p.root}/MEMORY.md`, '# Память\nкарта\n');
+    const memory = ProjectMemory.load(p.root, 'MEMORY.md', 10000);
+    const make = (prompts) => {
+        const runner = new ToolRunner(registry, p.root, 5);
+        runner.addHandler('x.y', () => '', 'встроенная подсказка', 'docs');
+        if (prompts) runner.setPrompts(prompts);
+        const agent = new ChatAgent(/** @type {any} */ ({}), 'База.').useMemory(memory).setContextNotice(true).useTools(runner, 5);
+        if (prompts) agent.setPrompts(prompts);
+        return agent.messages()[0].content;
+    };
+    const plain = make(null);
+    assert.equal(make({}), plain, 'пустые свои — тот же текст');
+    assert.ok(plain.includes(DEFAULT_PROMPTS.memory_header) && plain.includes(DEFAULT_PROMPTS.tools));
+    const own = make({ memory_header: 'ШАПКА', memory_footer: 'ПОДВАЛ', tools: 'ПРАВИЛА', context: 'КОНТЕКСТ', docs: 'ДОКИ' });
+    assert.match(own, /^База\.\n\nШАПКА\n\n# Память\nкарта\n?\n\nПОДВАЛ\nПРАВИЛА\nКОНТЕКСТ\n/);
+    assert.ok(!own.includes(DEFAULT_PROMPTS.memory_header) && !own.includes(DEFAULT_PROMPTS.tools));
+});

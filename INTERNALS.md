@@ -112,7 +112,13 @@ registration before the agent starts.
   line, ≤ 60 chars) and unarchives it. `history()` overlays the in-memory `live` state of a streaming answer (DB is
   flushed only every 500 ms). `deleteChat()` aborts, awaits the chat's job, shuts its session down, then deletes.
   `Store.getMessage()` returns `null` for a missing id.
-- Properties (`gui/main/settings.js`, `SettingsCatalog`): fields `prompt`, `tools_off`, `model`, `reasoning`
+- Prompt parts (`lib/agent/prompts.js`, `PROMPT_PARTS` / `DEFAULT_PROMPTS`): keys `memory_header`, `memory_footer`,
+  `tools`, `context`, `archive`, `docs`, `memory`, `sandbox`, `pandoc`, `summarize`; built-in texts stay in their
+  modules (exported). Overrides: `BaseAgent.setPrompts()` (memory header/footer, tools, context, folder's
+  summarize prompt), `ToolRunner.setPrompts()` (handler hints by `hintKey` — 4th arg of `addHandler`). The session
+  gets only parts that differ from built-ins, so without own texts the system prompt is byte-identical (goldens).
+- Properties (`gui/main/settings.js`, `SettingsCatalog`): fields `prompt`, `prompts` (key → text, own parts only),
+  `tools_off`, `model`, `reasoning`
   (`reasoning_effort` level or `null` = as the model in llm.json; options carry each model's own level),
   `docker_profile`, `root`; the `settings` column (JSON) stores **only overrides** of the defaults (`DEFAULT_PROMPT`, all tools on,
   `ModelRegistry.selected()`, docker.json `default_profile`, `LOCAI_TOOLS_ROOT` / `tools_root` / cwd);

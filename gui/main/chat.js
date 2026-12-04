@@ -9,6 +9,7 @@ import { createSession } from '../../lib/app/session.js';
 import { Client, LlmError, ModelRegistry } from '../../lib/llm/index.js';
 import { DEFAULT_CHAT_TITLE } from './db.js';
 import { SettingsCatalog } from './settings.js';
+import { DEFAULT_PROMPTS } from '../../lib/agent/prompts.js';
 
 const FLUSH_INTERVAL_MS = 500; // как часто сохранять в БД частичный ответ
 const RESULT_PREVIEW = 1000;   // символов результата инструмента в карточке шага
@@ -252,7 +253,10 @@ export class ChatService {
         const row = this._row(kind, id);
         const { defaults, options } = this.catalog.info();
         const values = this.catalog.effective(row.settings);
-        return { kind, id, title: row.title, values, own: Object.keys(row.settings), defaults, options };
+        return {
+            kind, id, title: row.title, values, own: Object.keys(row.settings),
+            ownPrompts: Object.keys(row.settings.prompts ?? {}), defaults, options,
+        };
     }
 
     /**
@@ -473,6 +477,7 @@ export class ChatService {
                 const session = await createSession(config, client, {
                     root: values.root,
                     prompt: values.prompt,
+                    prompts: ownPrompts(values.prompts),
                     toolsOff: values.tools_off,
                     sandboxProfile: values.docker_profile,
                     baseDir: this._baseDir,
@@ -539,6 +544,15 @@ export function uiSettings(load = loadConfig) {
     } catch {
         return { markdown_ms: /** @type {number} */ (SETTINGS.gui_markdown_ms.default) };
     }
+}
+
+/**
+ * Для сеанса — только свои тексты частей промпта: встроенные агент берёт сам (так промпт без своих текстов
+ * остаётся байт в байт прежним)
+ * @param {Record<string, string>} prompts действующие (свои поверх встроенных)
+ */
+function ownPrompts(prompts) {
+    return Object.fromEntries(Object.entries(prompts).filter(([k, text]) => DEFAULT_PROMPTS[k] !== text));
 }
 
 /**

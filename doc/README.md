@@ -15,6 +15,7 @@
 | 19 | [step19-node-llm.md](step19-node-llm.md) | Перенос на Node.js, итерация 1: слой модели, CLI-диалог |
 | 20 | [step20-node-tools.md](step20-node-tools.md) | Итерация 2: настройки в `storage/config.json`, инструменты, команда `tools`, сверка с PHP |
 | 21 | [step21-fix-locale-test.md](step21-fix-locale-test.md) | Тест инструментов не зависит от языка системы |
+| 22 | [step22-node-agent.md](step22-node-agent.md) | Итерация 3: агент — цикл с инструментами, контекст, память, `doc_*`, `memory_update` |
 
 ## Шаблон
 

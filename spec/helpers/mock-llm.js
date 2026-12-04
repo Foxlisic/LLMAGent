@@ -17,6 +17,8 @@ export async function startMockLlm({ models = ['mock-model'] } = {}) {
     const queue = [];
     /** @type {{method: string, url: string, headers: http.IncomingHttpHeaders, body: any}[]} */
     const requests = [];
+    /** @type {any} */
+    let api = null;
     const server = http.createServer(async (req, res) => {
         let raw = '';
         for await (const chunk of req) {
@@ -35,7 +37,8 @@ export async function startMockLlm({ models = ['mock-model'] } = {}) {
             res.end(JSON.stringify({ data: models.map((id) => ({ id })) }));
             return;
         }
-        const s = queue.shift() ?? { json: completion('ok') };
+        const routed = api.route?.(body) ?? null;
+        const s = routed ?? queue.shift() ?? { json: completion('ok') };
         if (s.hang) {
             return; // соединение висит до закрытия клиентом или сервером
         }
@@ -72,13 +75,18 @@ export async function startMockLlm({ models = ['mock-model'] } = {}) {
     });
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     const { port } = /** @type {import('node:net').AddressInfo} */ (server.address());
-    return {
+    api = {
         url: `http://127.0.0.1:${port}`,
         port,
         queue,
         requests,
         /** @param {...Scenario} s */
         push: (...s) => queue.push(...s),
+        /**
+         * Ответ по содержимому запроса раньше очереди (например, на запрос итога сводки); null — из очереди.
+         * @type {?(body: any) => ?Scenario}
+         */
+        route: null,
         close: () => {
             for (const sock of sockets) {
                 sock.destroy();
@@ -86,6 +94,7 @@ export async function startMockLlm({ models = ['mock-model'] } = {}) {
             return new Promise((r) => server.close(r));
         },
     };
+    return api;
 }
 
 /** Обычный ответ /v1/chat/completions */

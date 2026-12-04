@@ -110,3 +110,11 @@ Rules for porting PHP → Node (plan: `ISSUE.md` § Перенос на Node.js)
 - Tests must not depend on texts of external programs (system language, encoding: `ls` says «невозможно получить
   доступ» in ru_RU and escapes non-ASCII names in `C`): assert codes, program names, ASCII paths; compare full
   texts only against PHP on the same machine (`spec/parity.test.js`).
+- `lib/support/text.js` — PHP string semantics for model-facing text: `len`/`sub` in code points
+  (`mb_strlen`/`mb_substr`), `trim` on ASCII whitespace only, `WS` = PCRE `\s` without UCP,
+  `phpJsonLength()` = `mb_strlen(json_encode(...))` incl. `\/` and `\u2028` — keeps `contextUsed()` equal to
+  PHP, so compaction/folding/limits trigger at the same moments.
+- Agent core (`lib/agent/`) never prints: CLI/GUI get `onDelta`, `onTool`, `onNotice`. The only behaviour not in
+  PHP: a cancelled answer (`{signal}`) ends the loop without running its tool calls. `history()` returns a
+  copy; the archive stores copies.
+- `spec/helpers/mock-llm.js`: `route(body)` answers matching requests before the queue (e.g. fold summaries).

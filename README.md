@@ -52,7 +52,8 @@ npm run check                   # проверка типов + тесты spec/
 node cli/locai.js llm           # модели из storage/llm.json (те же файлы, что у PHP)
 node cli/locai.js config        # настройки: значение, откуда взято, пояснение
 node cli/locai.js tools list    # инструменты (add | edit | remove | enable | disable — как в PHP)
-node cli/locai.js "вопрос"      # один вопрос; без аргументов — диалог; make node-chat
+node cli/locai.js "вопрос"      # агент: один вопрос; без аргументов — диалог; make node-chat
+node cli/locai.js --root=DIR --no-memory "вопрос"   # флаги как у PHP: --root, --no-tools, --no-memory, --model
 ```
 
 **Настройки Node-версии — в `storage/config.json`** (а не в коде): таймауты, контекст, прокси, сжатие и
@@ -71,9 +72,14 @@ node cli/locai.js "вопрос"      # один вопрос; без аргум
   Ctrl+C во время ответа прерывает ответ);
 - шаг 2 — настройки в `storage/config.json` + `config`; `lib/tools/`: реестр `tool.json`, запуск
   инструментов (без shell, пути внутри корня, лимиты, обрезка), команда `tools`; `lib/support/process.js`;
-  тесты сверки с PHP (`spec/parity.test.js`: описания инструментов и ответы на вызовы совпадают).
+  тесты сверки с PHP (`spec/parity.test.js`: описания инструментов и ответы на вызовы совпадают);
+- шаг 3 — `lib/agent/`: агент (цикл с инструментами, лимиты, оценка контекста, сжатие, сворачивание,
+  архив `#N`, память проекта), `doc_outline`/`doc_section`, `memory_update`, `note`, `read_chat_message`,
+  `search_chat`; консольный диалог — полноценный агент. Сверка с PHP: системный промпт, оценка контекста,
+  сжатие, сводка, правки памяти совпадают (`spec/agent-parity.test.js`). Новое: отмена ответа (`{signal}`,
+  Ctrl+C) — вызовы инструментов из прерванного ответа не выполняются.
 
-Пока только `php bin/chat.php`: инструменты и память в диалоге, `sandbox`, `test`, `pandoc`.
+Пока только `php bin/chat.php`: песочница (`sandbox`, инструменты `sandbox_*`), `pandoc`, `test`.
 
 Отличия от PHP: пароль прокси нигде не показывается (`user:***`), `stream()`/`chat()` принимают
 `{signal}` для отмены.

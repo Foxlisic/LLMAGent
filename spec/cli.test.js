@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -39,9 +40,9 @@ function run(args, env = {}, input = '') {
 test('один вопрос: ответ потоком, размышления с пометкой, строка статистики', async () => {
     llm.push({ sse: [delta({ reasoning_content: 'хм' }), delta({ content: 'Привет!' }, 'stop'),
         { choices: [], usage: { prompt_tokens: 12, completion_tokens: 4 } }] });
-    const r = await run(['как', 'дела?']);
+    const r = await run(['--no-tools', '--no-memory', 'как', 'дела?']);
     assert.equal(r.code, 0, r.err);
-    assert.match(r.out, /^\[думает\] хм\nПривет!\n\[\d+\.\d с · finish: stop · токены: 12 → 4 · [\d.]+ ток\/с\]\n$/);
+    assert.match(r.out, /^\[memory\] Память проекта отключена \(--no-memory\)\n\[думает\] хм\nПривет!\n\[\d+\.\d с · finish: stop · токены: 12 → 4 · [\d.]+ ток\/с · контекст ~\d+ \/ \d+\]\n$/);
     const body = llm.requests.at(-1).body;
     assert.deepEqual(body.messages, [
         { role: 'system', content: 'Ты полезный ассистент. Отвечай на русском, по делу.' },
@@ -52,8 +53,8 @@ test('один вопрос: ответ потоком, размышления �
 
 test('--no-think скрывает размышления', async () => {
     llm.push({ sse: [delta({ reasoning_content: 'секрет' }), delta({ content: 'ok' }, 'stop')] });
-    const r = await run(['--no-think', 'q']);
-    assert.ok(!r.out.includes('секрет') && r.out.startsWith('ok\n'));
+    const r = await run(['--no-think', '--no-tools', '--no-memory', 'q']);
+    assert.ok(!r.out.includes('секрет') && r.out.includes('\nok\n'), r.out);
 });
 
 test('диалог: история между вопросами, /reset, /exit', async () => {
@@ -80,7 +81,7 @@ test('ошибка модели в диалоге не завершает его
 
 test('Ctrl+C во время ответа прерывает ответ, а не программу', async () => {
     llm.push({ sse: [delta({ content: 'часть' }), delta({ content: ' хвост' }, 'stop')], delay: 400 });
-    const p = spawn(process.execPath, [CLI, 'долгий вопрос'], {
+    const p = spawn(process.execPath, [CLI, '--no-tools', '--no-memory', 'долгий вопрос'], {
         env: { ...process.env, LOCAI_BASE_URL: llm.url, LOCAI_MODEL: 'mock', LOCAI_PROXY: '' },
     });
     let out = '';
@@ -94,7 +95,25 @@ test('Ctrl+C во время ответа прерывает ответ, а не
     });
     const code = await new Promise((r) => p.on('close', r));
     assert.equal(code, 0);
-    assert.match(out, /^часть\n\[[\d.]+ с · finish: stopped\]\n$/);
+    assert.match(out, /\nчасть\n\[[\d.]+ с · finish: stopped · контекст ~\d+ \/ \d+\]\n$/);
+});
+
+test('агент в консоли: память проекта, вызов инструмента, строка [tool]', async (t) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'locai-cli-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    fs.writeFileSync(path.join(root, 'MEMORY.md'), '# Память\n\nТестовый проект.\n');
+    fs.writeFileSync(path.join(root, 'hello.txt'), 'привет из файла\n');
+    llm.push({ sse: [delta({ tool_calls: [{ index: 0, id: 't1', function: { name: 'read_file', arguments: '{"path":"hello.txt"}' } }] }, 'tool_calls')] },
+        { sse: [delta({ content: 'В файле: привет' }, 'stop')] });
+    const before = llm.requests.length;
+    const r = await run([`--root=${root}`, 'что в hello.txt?']);
+    assert.equal(r.code, 0, r.err);
+    assert.match(r.out, /^\[memory\] Память проекта загружена: .*MEMORY\.md — 47 Б, ~\d+ токенов в системном промпте\n/);
+    assert.match(r.out, /\n\[tool\] read_file \{"path":"hello\.txt"\} → 16 симв\.\nВ файле: привет\n\[/);
+    const [first, second] = llm.requests.slice(before).map((q) => q.body);
+    assert.match(first.messages[0].content, /Тестовый проект\.[\s\S]*У тебя есть инструменты/);
+    assert.ok(first.tools.length > 5);
+    assert.equal(second.messages.at(-1).content, 'привет из файла\n');
 });
 
 test('--models — список моделей сервера', async () => {

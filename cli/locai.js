@@ -9,29 +9,46 @@
 //   node cli/locai.js                  диалог (/help — справка, /reset — очистить историю, /exit — выход)
 //
 //   --model=NAME                       модель из llm.json вместо выбранной в config.json
+//   --root=DIR                         корень для инструментов и памяти (иначе tools_root из config.json)
+//   --no-tools                         без инструментов
+//   --no-memory                        без памяти проекта (MEMORY.md)
 //   --no-think                         не показывать размышления модели
 //
-// Перенос с PHP идёт по шагам: инструменты в диалоге, память, песочница и тесты агента пока только в
-// php bin/chat.php. Здесь — простой диалог с моделью без инструментов и управление ими.
+// Перенос с PHP идёт по шагам: песочница (sandbox_*), pandoc и тесты агента пока только в php bin/chat.php.
 import readline from 'node:readline';
 import { SETTINGS, SETTINGS_FILE, loadConfig, resolveSettings } from '../config.js';
+import { ChatAgent, ProjectMemory } from '../lib/agent/index.js';
 import { Client, LlmError, ModelRegistry, mask } from '../lib/llm/index.js';
-import { ToolRegistry } from '../lib/tools/registry.js';
+import { len } from '../lib/support/text.js';
+import { DocTools, MemoryTools, ToolRegistry, ToolRunner } from '../lib/tools/index.js';
 import { formatStats, parseArgs, thinkingPrinter } from './output.js';
 import { ToolsCommand } from './tools-command.js';
 
-/** Базовый промпт — тот же, что у ChatAgent в PHP (системный промпт должен совпадать байт в байт) */
-const SYSTEM_PROMPT = 'Ты полезный ассистент. Отвечай на русском, по делу.';
 const PHP_ONLY = ['sandbox', 'test', 'pandoc'];
 
 const USAGE = `
 Команды диалога:
   /help, /?        эта справка
-  /reset           очистить историю диалога
+  /reset           очистить историю (системный промпт, память и инструменты остаются)
   /exit, /quit     выход (или Ctrl+D)
   Ctrl+C           во время ответа — прервать ответ; в приглашении — выход
+  Память проекта: MEMORY.md в корне дописывается к системному промпту (--no-memory — отключить)
 
-Подкоманды: node cli/locai.js llm [use NAME] | config | tools ... | --models | "вопрос"
+Диалог и модели:
+  node cli/locai.js "вопрос"      один вопрос, ответ потоком
+  node cli/locai.js               диалог
+  node cli/locai.js --models      модели на сервере выбранной
+  node cli/locai.js llm           список моделей (* — выбранная)
+  node cli/locai.js llm use NAME  выбрать модель по умолчанию
+  node cli/locai.js --model=NAME  разово другая модель
+  node cli/locai.js config        настройки (storage/config.json)
+
+Инструменты (файлы проекта):
+  node cli/locai.js tools list | add | edit NAME | remove NAME | enable NAME | disable NAME
+  node cli/locai.js --root=DIR "вопрос"   искать и читать файлы в DIR
+  node cli/locai.js --no-tools "вопрос"   без инструментов
+
+Песочница, pandoc, тесты агента — пока php bin/chat.php (перенос идёт по шагам).
 Подробнее — в README.md`;
 
 async function main() {
@@ -50,8 +67,8 @@ async function main() {
     if (args[0] === 'config') {
         return configCommand();
     }
+    const registry = new ToolRegistry(config.tools_file, config.allowed_commands);
     if (args[0] === 'tools') {
-        const registry = new ToolRegistry(config.tools_file, config.allowed_commands);
         return new ToolsCommand(registry).run(args.slice(1));
     }
 
@@ -69,28 +86,55 @@ async function main() {
         return 0;
     }
 
-    /** @type {object[]} */
-    let history = [];
+    // Память проекта: MEMORY.md в корне дописываем к системному промпту — контекст не теряется после перезапуска
+    const root = typeof flags.root === 'string' ? flags.root : config.tools_root;
+    const memory = flags['no-memory'] ? null : ProjectMemory.load(root, config.memory_file, config.memory_max_bytes);
+    const reportMemory = () => {
+        if (memory !== null) {
+            out.write(dim('[memory] Память проекта загружена: ') + memory.describe() + '\n');
+        } else if (flags['no-memory']) {
+            out.write(dim('[memory] Память проекта отключена (--no-memory)') + '\n');
+        } else {
+            out.write(dim(`[memory] Память проекта не найдена: ${config.memory_file} в корне ${root}`) + '\n');
+        }
+    };
+
+    const agent = new ChatAgent(client)
+        .setContext(config.context_tokens, config.context_fill)
+        .setCompaction(config.compact_tool_chars)
+        .setFolding(config.chat_fold_at, config.chat_fold_to, config.chat_keep_turns, config.chat_fold_llm)
+        .useMemory(memory);
+
+    /** @type {?ToolRunner} */
+    let runner = null;
+    if (!flags['no-tools']) {
+        runner = new ToolRunner(registry, root, config.tool_timeout);
+        new DocTools(runner.root()).register(runner);
+        new MemoryTools(runner.root(), config.memory_edit_files, config.memory_file, config.memory_max_bytes).register(runner);
+        agent.useTools(runner, config.max_tool_steps);
+    }
+
     const printer = thinkingPrinter(out, tty, !flags['no-think']);
+    agent.onNotice((text) => {
+        printer.end();
+        out.write(dim(`[context] ${text}`) + '\n');
+    });
+    agent.onTool((name, toolArgs, result) => {
+        printer.end();
+        const status = result.startsWith('Ошибка:') ? result.split('\n')[0] : `${len(result)} симв.`;
+        out.write(dim(`[tool] ${name} ${toolArgs} → ${status}`) + '\n');
+    });
 
     /** @param {string} text */
     const ask = async (text) => {
-        history.push({ role: 'user', content: text });
         const controller = new AbortController();
         const onSigint = () => controller.abort();
         process.on('SIGINT', onSigint);
         try {
-            const response = await client.stream(
-                [{ role: 'system', content: SYSTEM_PROMPT }, ...history],
-                printer.onDelta,
-                {},
-                { signal: controller.signal },
-            );
+            const response = await agent.ask(text, printer.onDelta, { signal: controller.signal });
             printer.end();
-            history.push(response.toMessage());
-            out.write('\n' + dim(formatStats(response)) + '\n');
+            out.write('\n' + dim(formatStats(response, agent.contextUsed(), agent.contextLimit(), agent.compactedChars())) + '\n');
         } catch (e) {
-            history.pop(); // неудачный вопрос не остаётся в истории
             printer.end();
             throw e;
         } finally {
@@ -99,14 +143,16 @@ async function main() {
     };
 
     if (args.length > 0) {
+        reportMemory();
         await ask(args.join(' '));
         return 0;
     }
 
     out.write(`Модель: ${config.llm} (${await client.model()})`
         + (client.proxyShown() ? `, прокси ${client.proxyShown()}` : '')
-        + '. /help — справка, /exit — выход\n');
-    out.write(dim('[node] Инструменты, память и песочница пока только в php bin/chat.php') + '\n');
+        + (runner === null ? '' : '. Инструменты: ' + runner.names().join(', '))
+        + '. Команды: /help — справка, /reset — очистить историю, /exit — выход\n');
+    reportMemory();
 
     const rl = readline.createInterface({ input: process.stdin, output: out, terminal: tty });
     rl.on('SIGINT', () => rl.close());
@@ -120,7 +166,7 @@ async function main() {
         if (line === '/help' || line === '/?') {
             out.write(USAGE + '\n');
         } else if (line === '/reset') {
-            history = [];
+            agent.reset();
             out.write('История очищена\n');
         } else if (line !== '') {
             rl.pause();

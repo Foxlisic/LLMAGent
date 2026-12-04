@@ -18,7 +18,8 @@
 - [x] 1. Каркас: `package.json`, `config.js`, `lib/llm/` (клиент, поток, прокси, реестр моделей), CLI-диалог без инструментов.
 - [x] 2. `lib/tools/`: реестр (`tool.json`, validate), `ToolRunner` (spawn без shell, пути, лимиты), команда `tools`;
       настройки Node — в `storage/config.json` (схема в `config.js`), команда `config`; сверка с PHP (`spec/parity.test.js`).
-- [ ] 3. `lib/agent/`: `BaseAgent` (цикл, контекст, лимиты), сжатие, сворачивание, архив, память; `doc_*`, `memory_update`, `note`.
+- [x] 3. `lib/agent/`: `BaseAgent` (цикл, контекст, лимиты), сжатие, сворачивание, архив, память; `doc_*`, `memory_update`, `note`;
+      консольный диалог через агента; сверка с PHP (`spec/agent-parity.test.js`).
 - [ ] 4. `lib/sandbox/`: `SandboxManager`, `ProjectExporter`, инструменты `sandbox_*`, команда `sandbox`.
 - [ ] 5. pandoc: `pandoc_convert`, `pandoc check`.
 - [ ] 6. Тесты агента (`tests.json`, команда `test`); профиль `node` в песочнице (Node в образе) — чтобы модель

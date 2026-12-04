@@ -45,6 +45,7 @@ Node в песочнице, удаление PHP. Пока жили обе ве�
   параллельно по числу ядер хоста, а у песочницы 1 cpu, 1g, 128 pids). Если на настоящем Docker тесты медленные
   или падают с 137 — `--test-concurrency` по числу CPU песочницы.
 - **B16** `spec/sandbox-golden.test.js` падает при запуске тестов **внутри песочницы** (корень проекта = `/tmp/workspace` = рабочая папка песочницы): нормализация `.replaceAll(ROOT, 'LOCAI')` (spec/sandbox-golden.test.js:52-57) подменяет `/tmp/workspace` в actual, эталон (`sandbox-run.out`, `sandbox-export.*`) остаётся с `/tmp/workspace` → diff. Артефакт окружения, не баг кода: на хосте тест зелёный. Вариант: нормализовать `ROOT` до сравнения и в эталоне, либо запускать тесты в песочнице в другой рабочей папке (не `/tmp/workspace`).
+- **B17. Типы и линтер ослаблены**: `jsconfig.json` — `checkJs: true`, но `strict: false` (ошибки типов не блокируют), eslint нет, CI-конфига в репозитории нет (только `make check` локально). Если захочется надёжности при правках `base-agent.js`/`manager.js` — поднимать `strict` по частям (начать с `noImplicitAny`) + простой eslint-конфиг.
 
 ## Rejected
 

@@ -12,6 +12,9 @@ const dest = path.join(root, 'gui/renderer/vendor');
 const FILES = {
   'marked.umd.js': 'node_modules/marked/lib/marked.umd.js',
   'purify.min.js': 'node_modules/dompurify/dist/purify.min.js',
+  // подсветка кода: сборка с ~40 частыми языками и светлая тема
+  'highlight.min.js': 'node_modules/@highlightjs/cdn-assets/highlight.min.js',
+  'highlight.css': 'node_modules/@highlightjs/cdn-assets/styles/github.min.css',
 };
 
 fs.mkdirSync(dest, { recursive: true });

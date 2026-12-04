@@ -62,10 +62,13 @@ const btnSend = document.getElementById('btn-send');
 let streamingId = null;         // id ответа, который сейчас генерируется
 
 // Сырой Markdown ответов, которые сейчас приходят потоком: messageId -> текст.
-// Перерисовка — не чаще одного раза за кадр, а не на каждый кусок.
+// Перерисовка Markdown — не чаще RENDER_INTERVAL_MS (≈3 раза в секунду), а не на каждый кусок: бережём CPU.
+// Размышления и шаги агента дописываются сразу (это просто текст).
+const RENDER_INTERVAL_MS = 333;
 const rawText = new Map();
 const dirty = new Set();
-let frameRequested = false;
+let renderTimer = null;
+let lastRender = 0;
 
 const STATUS_TEXT = {
   stopped: 'Остановлено',
@@ -84,9 +87,23 @@ function isAtBottom() {
   return chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight < 40;
 }
 
+// Прокрутка — сразу, без анимации
 function scrollToBottom() {
   chatScroll.scrollTop = chatScroll.scrollHeight;
+  updateScrollDown();
 }
+
+// «Вниз» — только если лента не помещается по высоте и мы не внизу
+const btnScrollDown = document.getElementById('btn-scroll-down');
+
+function updateScrollDown() {
+  const overflow = chatScroll.scrollHeight > chatScroll.clientHeight + 1;
+  btnScrollDown.hidden = !overflow || isAtBottom();
+}
+
+btnScrollDown.addEventListener('click', scrollToBottom);
+chatScroll.addEventListener('scroll', updateScrollDown, { passive: true });
+new ResizeObserver(updateScrollDown).observe(chatScroll);
 
 function renderMessage(m) {
   const node = el('article', `message message-${m.role}`);
@@ -101,7 +118,8 @@ function renderMessage(m) {
 
   if (m.role === 'assistant') {
     const text = el('div', 'message-text markdown');
-    text.innerHTML = renderMarkdown(m.content);
+    // ответ из истории уже целиком: подсветка всех блоков кода сразу
+    text.innerHTML = renderMarkdown(m.content, { final: m.status !== 'streaming' });
     node.append(text);
   } else {
     node.append(el('div', 'message-text', m.content));
@@ -123,23 +141,27 @@ function setStatus(node, status, error) {
   if (text) node.append(el('div', `message-status ${status === 'error' ? 'error' : ''}`, text));
 }
 
-// Перерисовать Markdown всех изменившихся ответов (один раз за кадр)
+// Перерисовать Markdown изменившихся ответов — не чаще раза в RENDER_INTERVAL_MS
 function scheduleRender(messageId) {
   dirty.add(messageId);
-  if (frameRequested) return;
-  frameRequested = true;
-  requestAnimationFrame(flushRender);
+  if (renderTimer !== null) return;
+  const wait = Math.max(0, lastRender + RENDER_INTERVAL_MS - Date.now());
+  renderTimer = setTimeout(() => flushRender(), wait);
 }
 
-function flushRender() {
-  frameRequested = false;
+// final — ответ закончен: подсветить и незакрытый блок кода в конце (если модель не закрыла ```)
+function flushRender(final = false) {
+  if (renderTimer !== null) clearTimeout(renderTimer);
+  renderTimer = null;
+  lastRender = Date.now();
   const stick = isAtBottom();
   for (const id of dirty) {
     const node = findMessage(id);
-    if (node) node.querySelector('.message-text').innerHTML = renderMarkdown(rawText.get(id));
+    if (node) node.querySelector('.message-text').innerHTML = renderMarkdown(rawText.get(id), { final });
   }
   dirty.clear();
   if (stick) scrollToBottom();
+  else updateScrollDown();
 }
 
 function setBusy(busy) {
@@ -208,13 +230,18 @@ chatApi.onDelta(({ chatId, messageId, content, reasoning }) => {
     scheduleRender(messageId);
   }
   if (stick) scrollToBottom();
+  else updateScrollDown();
 });
 
 chatApi.onDone(({ chatId, messageId, status, error }) => {
   if (chatId !== CHAT_ID) return;
   const node = findMessage(messageId);
   if (node) setStatus(node, status, error);
-  if (dirty.has(messageId)) flushRender();   // дорисовать хвост ответа
+  // дорисовать хвост ответа и подсветить все блоки кода
+  if (rawText.has(messageId)) {
+    dirty.add(messageId);
+    flushRender(true);
+  }
   rawText.delete(messageId);
   if (messageId === streamingId) {
     streamingId = null;

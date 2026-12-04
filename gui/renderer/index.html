@@ -4,7 +4,8 @@
   <meta charset="UTF-8">
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self'; script-src 'self'; style-src 'self'">
-  <title>Electron Template</title>
+  <title>Agent Ask</title>
+  <link rel="stylesheet" href="vendor/highlight.css">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -61,7 +62,7 @@
       <div class="sidebar-header">
         <div class="logo">
           <svg class="icon logo-icon"><use href="#i-logo"/></svg>
-          <span class="logo-text">Название</span>
+          <span class="logo-text">Нейроагент</span>
         </div>
         <div class="sidebar-header-buttons">
           <button class="icon-btn" id="btn-sidebar" title="Свернуть панель"
@@ -84,10 +85,6 @@
           </button>
           <button class="nav-item" title="Проекты">
             <svg class="icon"><use href="#i-folder"/></svg><span class="label">Проекты</span>
-          </button>
-          <button class="nav-item" title="Встречи">
-            <svg class="icon"><use href="#i-users"/></svg><span class="label">Встречи</span>
-            <span class="badge">Бета</span>
           </button>
           <button class="nav-item" title="Артефакты">
             <svg class="icon"><use href="#i-layers"/></svg><span class="label">Артефакты</span>
@@ -196,11 +193,12 @@
       </div>
 
       <div class="composer-area">
-        <button class="scroll-down" title="Прокрутить вниз" aria-label="Прокрутить вниз">
+        <button class="scroll-down" id="btn-scroll-down" title="Прокрутить вниз" aria-label="Прокрутить вниз" hidden>
           <svg class="icon"><use href="#i-arrow-down"/></svg>
         </button>
 
-        <div class="notice">
+        <!-- Служебные уведомления (от модели или ядра) — пока скрыто -->
+        <div class="notice" id="notice" hidden>
           <span>Пример уведомления. Здесь будет служебное сообщение.</span>
           <button class="notice-btn">Подробнее</button>
         </div>
@@ -211,23 +209,23 @@
             <button class="icon-btn" title="Добавить" aria-label="Добавить">
               <svg class="icon"><use href="#i-plus"/></svg>
             </button>
-            <div class="composer-actions">
-              <button class="icon-btn" title="Микрофон" aria-label="Микрофон">
-                <svg class="icon"><use href="#i-mic"/></svg>
-              </button>
-              <button class="send-btn" id="btn-send" title="Отправить" aria-label="Отправить">
-                <svg class="icon icon-send"><use href="#i-arrow-up"/></svg>
-                <svg class="icon icon-stop"><use href="#i-stop"/></svg>
-              </button>
-              <button class="icon-btn" title="Голос" aria-label="Голос">
-                <svg class="icon"><use href="#i-wave"/></svg>
-              </button>
-            </div>
           </div>
         </div>
 
         <div class="footnote">
-          <span>Текст-заглушка с предупреждением.</span>
+          <!-- Голос и микрофон — позже: пока серые и отключены -->
+          <div class="composer-actions">
+            <button class="send-btn" id="btn-send" title="Отправить" aria-label="Отправить">
+              <svg class="icon icon-send"><use href="#i-arrow-up"/></svg>
+              <svg class="icon icon-stop"><use href="#i-stop"/></svg>
+            </button>
+            <button class="icon-btn" title="Голос — скоро" aria-label="Голос" disabled>
+              <svg class="icon"><use href="#i-wave"/></svg>
+            </button>
+            <button class="icon-btn" title="Микрофон — скоро" aria-label="Микрофон" disabled>
+              <svg class="icon"><use href="#i-mic"/></svg>
+            </button>
+          </div>
           <button class="model-btn">
             Модель <svg class="icon icon-sm"><use href="#i-chevron"/></svg>
           </button>
@@ -238,6 +236,7 @@
 
   <script src="vendor/marked.umd.js"></script>
   <script src="vendor/purify.min.js"></script>
+  <script src="vendor/highlight.min.js"></script>
   <script src="markdown.js"></script>
   <script src="renderer.js"></script>
 </body>

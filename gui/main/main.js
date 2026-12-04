@@ -1,15 +1,17 @@
 // @ts-check
 // Окно LocAI (бывший StrataChat): Electron, главный процесс. Агент — тот же, что в консоли (lib/), через
 // ChatService; окно, preload и renderer перенесены из StrataChat без изменений внешнего вида.
+import fs from 'node:fs';
 import path from 'node:path';
 import { BrowserWindow, Menu, app, ipcMain, shell } from 'electron';
+import { ROOT } from '../../config.js';
 import { ChatService } from './chat.js';
 import { Store } from './db.js';
 
 const here = import.meta.dirname;
 
-// История чатов — там же, где у StrataChat (~/.config/StrataChat/stratachat.db на Linux): переписка сохраняется
-app.setPath('userData', path.join(app.getPath('appData'), 'StrataChat'));
+// История чатов — в проекте: storage/db/agent-ask.db (в .gitignore)
+const DB_FILE = path.join(ROOT, 'storage', 'db', 'agent-ask.db');
 
 /** @type {?Store} */
 let store = null;
@@ -100,8 +102,8 @@ ipcMain.handle('chat:send', (_event, chatId, text) => chat?.send(Number(chatId),
 ipcMain.on('chat:stop', (_event, chatId) => chat?.stop(Number(chatId)));
 
 app.whenReady().then(() => {
-  // База лежит в папке данных приложения (~/.config/<name>/ на Linux)
-  store = new Store(path.join(app.getPath('userData'), 'stratachat.db'));
+  fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
+  store = new Store(DB_FILE);
   chat = new ChatService(store, broadcast);
 
   Menu.setApplicationMenu(null); // убираем верхнее меню

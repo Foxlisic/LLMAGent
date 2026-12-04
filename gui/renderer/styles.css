@@ -11,7 +11,16 @@
   --text: #222;
   --muted: #777;
   --hover: rgba(0, 0, 0, 0.05);
+
+  /* Масштаб шрифтов ленты чата и поля ввода (1.25 = +25% к исходным размерам). Мелко — увеличить здесь */
+  --chat-scale: 1.25;
 }
+
+/* Без анимаций интерфейса: панель, стрелки, прокрутка — сразу. Анимирован только курсор генерации */
+html { scroll-behavior: auto; }
+
+/* hidden всегда скрывает, даже у элементов с display: flex */
+[hidden] { display: none !important; }
 
 * { box-sizing: border-box; }
 
@@ -161,7 +170,6 @@ body.maximized .icon-restore  { display: block; }
   overflow: hidden;
   background: var(--sidebar-bg);
   border-right: 1px solid var(--border);
-  transition: width 0.2s ease;
   user-select: none;
 }
 
@@ -245,7 +253,7 @@ body.maximized .icon-restore  { display: block; }
 
 .section-toggle:hover { background: var(--hover); }
 
-.chevron { transition: transform 0.15s ease; }
+.chevron { transition: none; }
 
 .collapsible.collapsed > .collapsible-body { display: none; }
 .collapsible.collapsed > [data-toggle] .chevron { transform: rotate(-90deg); }
@@ -448,7 +456,7 @@ body.maximized .icon-restore  { display: block; }
 
 .message {
   margin: 0 0 20px;
-  font-size: 15px;
+  font-size: calc(15px * var(--chat-scale));
   line-height: 1.65;
 }
 
@@ -492,7 +500,7 @@ body.maximized .icon-restore  { display: block; }
 .message-reasoning {
   margin-bottom: 8px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: calc(13px * var(--chat-scale));
 }
 
 .message-reasoning summary { user-select: none; }
@@ -507,7 +515,7 @@ body.maximized .icon-restore  { display: block; }
 .message-status {
   margin-top: 6px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: calc(12px * var(--chat-scale));
 }
 
 .message-status.error { color: #c0392b; }
@@ -598,7 +606,7 @@ body.maximized .icon-restore  { display: block; }
   resize: none;
   background: transparent;
   font: inherit;
-  font-size: 15px;
+  font-size: calc(15px * var(--chat-scale));
   color: inherit;
 }
 
@@ -631,6 +639,9 @@ body.maximized .icon-restore  { display: block; }
 
 .send-btn:disabled { opacity: 0.4; filter: none; }
 
+/* Ещё не работающие кнопки (голос, микрофон) — серые */
+.icon-btn:disabled { color: #c4c4c4; background: transparent; }
+
 /* Во время генерации кнопка превращается в «стоп» */
 .send-btn .icon-stop { display: none; }
 .send-btn.busy .icon-send { display: none; }
@@ -640,7 +651,7 @@ body.maximized .icon-restore  { display: block; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: 8px;
+  margin-top: 6px;
   padding: 0 4px;
   color: #888;
   font-size: 12px;
@@ -718,7 +729,7 @@ body.maximized .icon-restore  { display: block; }
   padding: 0;
   border-radius: 0;
   background: none;
-  font-size: 13px;
+  font-size: calc(13px * var(--chat-scale));
   white-space: pre;
 }
 
@@ -729,7 +740,7 @@ body.maximized .icon-restore  { display: block; }
   margin: 0 0 1em;
   overflow-x: auto;
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: calc(14px * var(--chat-scale));
 }
 
 .markdown th, .markdown td {
@@ -742,3 +753,9 @@ body.maximized .icon-restore  { display: block; }
 .markdown th { background: #f3f3f5; font-weight: 600; }
 
 .markdown img { max-width: 100%; }
+
+/* Подсветка кода (highlight.js): цвета темы, фон и отступы — наши */
+.markdown pre code.hljs {
+  padding: 0;
+  background: none;
+}

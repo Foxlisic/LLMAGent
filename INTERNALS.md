@@ -81,8 +81,8 @@ registration before the agent starts.
 
 ## GUI (Electron)
 
-- `gui/main/main.js` — ES module (package `"type": "module"`, `"main"`); `userData` forced to
-  `appData/StrataChat` (history of the former StrataChat kept); `will-quit` → `ChatService.shutdown()` (abort, wait
+- `gui/main/main.js` — ES module (package `"type": "module"`, `"main"`); DB `storage/db/agent-ask.db`
+  (`ROOT`-relative, gitignored); `will-quit` → `ChatService.shutdown()` (abort, wait
   for saves, stop sandboxes) → `store.close()` → `app.exit(0)`. Preload must be CommonJS (`preload.cjs`, sandboxed).
 - `gui/main/chat.js` — `ChatService` without Electron imports (tested in `spec/gui-chat.test.js` with a real
   `node:sqlite` Store): one `Session` per chat, created on the first question; `restorable()` rebuilds the agent
@@ -90,7 +90,14 @@ registration before the agent starts.
   `log` → `[kind] text` lines in `reasoning`; answer text after a tool step starts on a new paragraph.
   `active` is cleared **before** `chat:done` (the window may send the next question right away), and the job's
   `.finally` deletes only its own controller.
-- `gui/renderer/` = StrataChat as is (do not change its look without a request); vendor libs are copied by
+- `gui/renderer/` — StrataChat layout (change its look only on request). UI rules from the user: **no UI
+  animations** (sidebar, scrolling, chevrons — instant; only the streaming text and its cursor are live);
+  Markdown re-render ≤ every `RENDER_INTERVAL_MS` 333 ms (reasoning/agent steps are appended as text at once);
+  code highlighting (`markdown.js`, highlight.js) only for **closed** fences (`token.closed` from `walkTokens`:
+  closing ``` in `raw`) or with `{final: true}` (history, `chat:done`), cached (200 blocks); `--chat-scale` (1.25)
+  scales chat/composer fonts; `#btn-scroll-down` visible only when the list overflows and is not at the bottom;
+  `#notice` is kept hidden for future model/core notices; voice/mic buttons are disabled placeholders. Vendor
+  libs (`marked`, `DOMPurify`, `highlight.min.js` + `highlight.css` from `@highlightjs/cdn-assets`) are copied by
   `postinstall` (`gui/scripts/vendor.js`, `gui/renderer/vendor/` is gitignored). Sandbox image sets
   `ELECTRON_SKIP_BINARY_DOWNLOAD=1` so `npm ci` there does not fetch Electron.
 - Manual end-to-end check (not in `npm test`): Playwright `_electron` + `xvfb-run`, mock LLM via `LOCAI_BASE_URL`,

@@ -168,7 +168,7 @@ pack: ## архив проекта для Claude: ../<папка>-<дата>-<в
 	out="$(OUT)/$$name-$$stamp-$$rev.tgz"; \
 	tar czf "$$out" -C .. \
 	    --exclude=.git --exclude=.idea --exclude=vendor --exclude=node_modules \
-	    --exclude=.env --exclude='*.tgz' \
+	    --exclude=.env --exclude='*.tgz' --exclude=storage/db \
 	    --exclude="$$name/storage/sandboxes" --exclude="$$name/storage/test-results" \
 	    "$$name"; rc=$$?; rm -f REVISION; \
 	if [ $$rc -ne 0 ]; then echo "pack: ошибка tar ($$rc)"; exit $$rc; fi; \

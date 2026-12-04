@@ -11,6 +11,10 @@
 
 ## 2026-12-04
 
+- **Исправлен тест под русскую локаль (step21).** `spec/tool-runner.test.js` ждал английский текст ошибки `ls`;
+  теперь проверяет только код, программу и путь латиницей. Правило — в `INTERNALS.md` § Node port.
+  Проверено: `npm test` при трёх локалях. Подробно: `doc/step21-fix-locale-test.md`.
+
 - **Перенос на Node.js, шаг 2 (step20).** Настройки Node-версии — в `storage/config.json` (схема и пояснения —
   `config.js`, команда `config`); `lib/tools/` (реестр `tool.json`, запуск инструментов), `lib/support/process.js`,
   команда `tools`; сверка с PHP (`spec/parity.test.js`); папка `doc/` — подробный журнал шагов.

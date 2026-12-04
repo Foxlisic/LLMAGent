@@ -107,3 +107,6 @@ Rules for porting PHP → Node (plan: `ISSUE.md` § Перенос на Node.js)
   Extend it with every ported piece that produces model-facing text.
 - Known accepted difference: invalid UTF-8 in command output → `U+FFFD` (PHP `mb_scrub` → `?`).
 - `ToolRegistry` saves `tool.json` with each `command` on one line (as in the file) — round trip is byte-identical.
+- Tests must not depend on texts of external programs (system language, encoding: `ls` says «невозможно получить
+  доступ» in ru_RU and escapes non-ASCII names in `C`): assert codes, program names, ASCII paths; compare full
+  texts only against PHP on the same machine (`spec/parity.test.js`).

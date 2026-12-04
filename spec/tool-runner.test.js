@@ -112,7 +112,9 @@ test('программа не установлена, ошибка команд�
     ]);
     const p = project(t);
     const runner = new ToolRunner(registry, p.root);
-    assert.match(await runner.run('listing', '{"path":"нет-такой"}', 8000), /^Ошибка: код 2: ls: cannot access/);
+    // Текст ошибки ls зависит от системы: язык (cannot access / невозможно получить доступ) и экранирование
+    // не-ASCII имён в локали C. Проверяем только то, что от неё не зависит: код, программа, путь (латиницей).
+    assert.match(await runner.run('listing', '{"path":"missing-dir"}', 8000), /^Ошибка: код 2: ls: .*missing-dir/);
     registry.tools.get('listing').command = ['нет-такой-программы', '{path}'];
     assert.match(await runner.run('listing', '{"path":"x"}', 8000), /^Ошибка: Программа «нет-такой-программы» не установлена/);
 });

@@ -63,9 +63,10 @@ const btnSend = document.getElementById('btn-send');
 let streamingId = null;         // id ответа открытого чата, который сейчас генерируется
 
 // Сырой Markdown ответов, которые сейчас приходят потоком: messageId -> текст.
-// Перерисовка Markdown — не чаще RENDER_INTERVAL_MS (≈3 раза в секунду), а не на каждый кусок: бережём CPU.
+// Перерисовка Markdown — не чаще раза в renderIntervalMs (gui_markdown_ms в storage/config.json, по умолчанию
+// 333 мс ≈ 3 раза в секунду), а не на каждый кусок: бережём CPU. 0 — на каждый кусок.
 // Размышления и шаги агента дописываются сразу (это просто текст / карточки).
-const RENDER_INTERVAL_MS = 333;
+let renderIntervalMs = 333;
 const rawText = new Map();
 const dirty = new Set();
 let renderTimer = null;
@@ -83,15 +84,47 @@ function el(tag, className, text) {
   return node;
 }
 
-// Прижата ли лента к низу — тогда при новом тексте прокручиваем дальше
+// Лента у низа (для кнопки «вниз»)
 function isAtBottom() {
   return chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight < 40;
 }
 
+// Следовать ли за новым текстом. Решает пользователь, а не геометрия на каждом куске: раньше «у низа» (< 40px)
+// проверялось при каждом куске ответа, и ползунок, который тянут вверх, тут же возвращало вниз — прокрутка
+// мышью по ползунку во время ответа не работала. Теперь: сдвинули ленту вверх (ползунок, колесо, клавиши) —
+// следование выключено; дошли до самого низа или нажали «вниз» — включено.
+let follow = true;
+let lastScrollTop = 0;
+
+function onScroll() {
+  const top = chatScroll.scrollTop;
+  const gap = chatScroll.scrollHeight - top - chatScroll.clientHeight;
+  if (gap <= 2) follow = true; // у самого низа (в т.ч. когда текст стал короче и ленту прижало)
+  else if (top < lastScrollTop) follow = false;
+  lastScrollTop = top;
+  updateScrollDown();
+}
+
 // Прокрутка — сразу, без анимации
 function scrollToBottom() {
+  follow = true;
   chatScroll.scrollTop = chatScroll.scrollHeight;
+  lastScrollTop = chatScroll.scrollTop;
   updateScrollDown();
+}
+
+// После нового куска ответа: следуем — вниз, иначе только кнопка «вниз». Не чаще раза за кадр: куски
+// размышлений идут по токену, и чтение высоты ленты на каждом заставляло браузер пересчитывать вёрстку всей
+// ленты десятки раз в секунду — прокрутка и ползунок во время ответа подтормаживали.
+let growFrame = 0;
+
+function afterGrow() {
+  if (growFrame !== 0) return;
+  growFrame = requestAnimationFrame(() => {
+    growFrame = 0;
+    if (follow) scrollToBottom();
+    else updateScrollDown();
+  });
 }
 
 // «Вниз» — только если лента не помещается по высоте и мы не внизу
@@ -103,24 +136,26 @@ function updateScrollDown() {
 }
 
 btnScrollDown.addEventListener('click', scrollToBottom);
-chatScroll.addEventListener('scroll', updateScrollDown, { passive: true });
+chatScroll.addEventListener('scroll', onScroll, { passive: true });
 new ResizeObserver(updateScrollDown).observe(chatScroll);
 
 function renderMessage(m) {
   const node = el('article', `message message-${m.role}`);
   node.dataset.id = m.id;
 
+  // У ответа сверху вниз: шаги агента (видны всегда), «Размышления», статистика, текст ответа
   if (m.role === 'assistant') {
-    const reasoning = el('details', 'message-reasoning');
-    reasoning.append(el('summary', null, 'Размышления'), el('div', 'message-reasoning-text', m.reasoning));
-    reasoning.hidden = !m.reasoning;
-    node.append(reasoning);
-
-    // шаги агента видны всегда, даже при свёрнутых «Размышлениях»
     const steps = el('div', 'message-steps');
     for (const step of m.steps ?? []) steps.append(renderStep(step));
     steps.hidden = steps.childElementCount === 0;
-    node.append(steps);
+
+    const reasoning = el('details', 'message-reasoning');
+    reasoning.append(el('summary', null, 'Размышления'), el('div', 'message-reasoning-text', m.reasoning));
+    reasoning.hidden = !m.reasoning;
+
+    const meta = el('div', 'message-meta');
+    meta.hidden = true;
+    node.append(steps, reasoning, meta);
   }
 
   if (m.role === 'assistant') {
@@ -213,10 +248,11 @@ function statsTitle(s) {
 }
 
 function setStats(node, stats) {
-  node.querySelector('.message-meta')?.remove();
-  const meta = el('div', 'message-meta', statsText(stats));
+  const meta = node.querySelector('.message-meta');
+  if (!meta) return;
+  meta.textContent = statsText(stats);
   meta.title = statsTitle(stats);
-  node.append(meta);
+  meta.hidden = false;
 }
 
 function findMessage(id) {
@@ -232,11 +268,11 @@ function setStatus(node, status, error) {
   if (text) node.append(el('div', `message-status ${status === 'error' ? 'error' : ''}`, text));
 }
 
-// Перерисовать Markdown изменившихся ответов — не чаще раза в RENDER_INTERVAL_MS
+// Перерисовать Markdown изменившихся ответов — не чаще раза в renderIntervalMs
 function scheduleRender(messageId) {
   dirty.add(messageId);
   if (renderTimer !== null) return;
-  const wait = Math.max(0, lastRender + RENDER_INTERVAL_MS - Date.now());
+  const wait = Math.max(0, lastRender + renderIntervalMs - Date.now());
   renderTimer = setTimeout(() => flushRender(), wait);
 }
 
@@ -245,14 +281,12 @@ function flushRender(final = false) {
   if (renderTimer !== null) clearTimeout(renderTimer);
   renderTimer = null;
   lastRender = Date.now();
-  const stick = isAtBottom();
   for (const id of dirty) {
     const node = findMessage(id);
     if (node) node.querySelector('.message-text').innerHTML = renderMarkdown(rawText.get(id), { final });
   }
   dirty.clear();
-  if (stick) scrollToBottom();
-  else updateScrollDown();
+  afterGrow();
 }
 
 function setBusy(busy) {
@@ -342,6 +376,12 @@ async function fallbackChat(preferred = null) {
 }
 
 async function start() {
+  try {
+    const ui = await window.api.uiSettings();
+    if (Number.isFinite(ui?.markdown_ms) && ui.markdown_ms >= 0) renderIntervalMs = ui.markdown_ms;
+  } catch (err) {
+    console.error(err);
+  }
   await loadTree();
   let saved = null;
   try {
@@ -391,29 +431,27 @@ chatApi.onDelta(({ chatId, messageId, content, reasoning }) => {
   if (chatId !== currentChatId) return;
   const node = findMessage(messageId);
   if (!node) return;
-
-  const stick = isAtBottom();
   if (reasoning) {
     const details = node.querySelector('.message-reasoning');
     details.hidden = false;
-    details.querySelector('.message-reasoning-text').append(reasoning);
+    // дописываем в один текстовый узел, а не новым узлом на каждый токен
+    const box = details.querySelector('.message-reasoning-text');
+    if (box.lastChild?.nodeType === Node.TEXT_NODE) box.lastChild.appendData(reasoning);
+    else box.append(reasoning);
   }
   if (content) {
     rawText.set(messageId, (rawText.get(messageId) ?? '') + content);
     scheduleRender(messageId);
   }
-  if (stick) scrollToBottom();
-  else updateScrollDown();
+  afterGrow();
 });
 
 chatApi.onStep(({ chatId, messageId, step }) => {
   if (chatId !== currentChatId) return;
   const node = findMessage(messageId);
   if (!node) return;
-  const stick = isAtBottom();
   upsertStep(node, step);
-  if (stick) scrollToBottom();
-  else updateScrollDown();
+  afterGrow();
 });
 
 chatApi.onDone(({ chatId, messageId, status, error, stats }) => {

@@ -3,6 +3,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('api', {
   getVersion: () => ipcRenderer.invoke('app:get-version'),
+  // { markdown_ms } — из storage/config.json
+  uiSettings: () => ipcRenderer.invoke('app:ui-settings'),
 
   window: {
     minimize: () => ipcRenderer.send('window:minimize'),

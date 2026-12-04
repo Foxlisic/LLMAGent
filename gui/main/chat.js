@@ -4,7 +4,7 @@
 // ответа (событие chat:step), итог ответа — статистикой stats (время, токены, контекст).
 // Без Electron — его подключает main.js (emit = рассылка в окна), поэтому сервис тестируется в Node.
 
-import { ROOT, loadConfig } from '../../config.js';
+import { ROOT, SETTINGS, loadConfig } from '../../config.js';
 import { createSession } from '../../lib/app/session.js';
 import { Client, LlmError, ModelRegistry } from '../../lib/llm/index.js';
 import { DEFAULT_CHAT_TITLE } from './db.js';
@@ -386,6 +386,20 @@ export function restorable(messages, exclude) {
         }
     }
     return out;
+}
+
+/**
+ * Настройки окна (gui_* из storage/config.json). config.json с ошибкой — значения по умолчанию: окно должно
+ * открыться, а ошибку настроек покажет первый же ответ чата.
+ * @param {() => {gui: {markdown_ms: number}}} [load]
+ * @returns {{markdown_ms: number}}
+ */
+export function uiSettings(load = loadConfig) {
+    try {
+        return { ...load().gui };
+    } catch {
+        return { markdown_ms: /** @type {number} */ (SETTINGS.gui_markdown_ms.default) };
+    }
 }
 
 /**

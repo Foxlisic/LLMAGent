@@ -54,6 +54,8 @@ export const SETTINGS = {
     pandoc_pdf_engine: { type: 'string', default: 'weasyprint', help: "движок PDF; '' — движок по умолчанию у pandoc" },
     pandoc_timeout: { type: 'integer', default: 60, min: 1, help: 'секунд на один файл' },
     pandoc_max_files: { type: 'integer', default: 10, min: 1, help: 'файлов за один вызов' },
+
+    gui_markdown_ms: { type: 'integer', default: 333, min: 0, help: 'окно: перерисовка Markdown ответа не чаще раза в столько мс (333 ≈ 3 раза в секунду; меньше — живее, но больше CPU; 0 — на каждый кусок). Читается при открытии окна' },
 };
 
 /** Поля config.json, которые не настройки агента: выбранная модель (ModelRegistry) */
@@ -115,7 +117,7 @@ export function resolveSettings(file = SETTINGS_FILE, env = process.env) {
 /**
  * Настройки агента: значения из storage/config.json поверх значений по умолчанию + пути к файлам
  * данных. Возвращает свежий объект — вызывающий может его менять (ModelRegistry.apply, флаги CLI).
- * Настройки pandoc_* собраны во вложенный объект pandoc.
+ * Настройки pandoc_* собраны во вложенный объект pandoc, gui_* — в gui.
  * @param {object} [opt]
  * @param {string} [opt.file]
  * @param {Record<string, string|undefined>} [opt.env]
@@ -159,6 +161,10 @@ export function loadConfig({ file = SETTINGS_FILE, env = process.env } = {}) {
             pdf_engine: /** @type {string} */ (v.pandoc_pdf_engine),
             timeout: /** @type {number} */ (v.pandoc_timeout),
             max_files: /** @type {number} */ (v.pandoc_max_files),
+        },
+
+        gui: {
+            markdown_ms: /** @type {number} */ (v.gui_markdown_ms),
         },
     };
 }

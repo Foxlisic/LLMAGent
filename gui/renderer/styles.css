@@ -644,9 +644,9 @@ body.maximized .icon-restore  { display: block; }
 
 .step-note { white-space: pre-wrap; }
 
-/* Статистика ответа: время · токены · скорость · контекст */
+/* Статистика ответа (над текстом ответа, под «Размышлениями»): время · токены · скорость · контекст */
 .message-meta {
-  margin-top: 6px;
+  margin: 2px 0 12px;
   color: var(--muted);
   font-size: calc(12px * var(--chat-scale));
 }

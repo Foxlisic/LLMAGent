@@ -114,7 +114,13 @@ registration before the agent starts.
   id is kept in `localStorage`. Events of other chats are ignored by `chatId !== currentChatId`.
 - `gui/renderer/` — StrataChat layout (change its look only on request). UI rules from the user: **no UI
   animations** (sidebar, scrolling, chevrons — instant; only the streaming text and its cursor are live);
-  Markdown re-render ≤ every `RENDER_INTERVAL_MS` 333 ms (reasoning/agent steps are appended as text at once);
+  Markdown re-render ≤ every `renderIntervalMs` (config `gui_markdown_ms`, default 333, read once per window via
+  IPC `app:ui-settings` → `uiSettings()` in `chat.js`; broken config.json → default); reasoning/agent steps are
+  appended at once (reasoning into one text node). Auto-scroll: `follow` flag — off when the user moves the list
+  up (`scrollTop` decreased), on at the very bottom (gap ≤ 2px) or by `scrollToBottom()`; growth handlers call
+  `afterGrow()`, at most once per animation frame (no layout read per token). Earlier a per-chunk «< 40px from
+  bottom» check pulled a dragged scrollbar thumb back down. Answer layout: steps → reasoning → `.message-meta`
+  (stats) → text → status;
   code highlighting (`markdown.js`, highlight.js) only for **closed** fences (`token.closed` from `walkTokens`:
   closing ``` in `raw`) or with `{final: true}` (history, `chat:done`), cached (200 blocks); `--chat-scale` (1.2;
   `.messages` 864px, `.composer-area` 922px)

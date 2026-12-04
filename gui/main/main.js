@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { BrowserWindow, Menu, app, ipcMain, shell } from 'electron';
 import { ROOT } from '../../config.js';
-import { ChatService } from './chat.js';
+import { ChatService, uiSettings } from './chat.js';
 import { Store } from './db.js';
 
 const here = import.meta.dirname;
@@ -81,6 +81,8 @@ function senderWindow(event) {
 }
 
 ipcMain.handle('app:get-version', () => app.getVersion());
+// Настройки окна из storage/config.json (gui_*); config.json с ошибкой — значения по умолчанию, ошибку покажет чат
+ipcMain.handle('app:ui-settings', () => uiSettings());
 
 ipcMain.on('window:minimize', (event) => senderWindow(event)?.minimize());
 

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
 import { loadConfig } from '../config.js';
-import { ChatService, restorable } from '../gui/main/chat.js';
+import { ChatService, restorable, uiSettings } from '../gui/main/chat.js';
 import { Store } from '../gui/main/db.js';
 import { fakeDocker } from './helpers/fake-docker.js';
 import { delta, startMockLlm } from './helpers/mock-llm.js';
@@ -298,6 +298,11 @@ test('чаты: написали в архивный — он возвращае
     chat.renameChat(c.id, 'Песочница');
     await done(chat.send(c.id, 'ещё вопрос').assistantMessage.id);
     assert.equal(store.getChat(c.id)?.title, 'Песочница');
+});
+
+test('uiSettings: gui_markdown_ms из config.json; config.json с ошибкой — по умолчанию', () => {
+    assert.deepEqual(uiSettings(() => ({ gui: { markdown_ms: 100 } })), { markdown_ms: 100 });
+    assert.deepEqual(uiSettings(() => { throw new Error('битый JSON'); }), { markdown_ms: 333 });
 });
 
 test('restorable: только пары вопрос → непустой ответ, без исключённых и ошибочных', () => {

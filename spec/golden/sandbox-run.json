@@ -6,7 +6,7 @@
     },
     {
       "call": "sandbox_start {}",
-      "result": "Песочница ID запущена: PHP 8.3, сеть: none. Сети нет: composer require/install, npm install/ci, curl, apt работать не будут. Копия проекта — в /tmp/workspace (рабочая папка команд). Выполняй команды через sandbox_exec(id=\"ID\", command=\"...\").\nВнимание: при копировании: tar: some links in this archive could lead outside the folder it is unpacked into. Each is saved as a plain file that holds its target, and the rest is unpacked as usual. Leave them as files if the archive came from someone else: a later write to such a link can overwrite files anywhere. If you made this archive yourself and need the links, ask the person you are working for.; tar: saved as a file: \"link_dir\""
+      "result": "Песочница ID запущена: PHP 8.3, сеть: none. Сети нет: composer require/install, npm install/ci, curl, apt работать не будут. Копия проекта — в /tmp/workspace (рабочая папка команд). Выполняй команды через sandbox_exec(id=\"ID\", command=\"...\")."
     },
     {
       "call": "sandbox_start {}",
@@ -22,7 +22,7 @@
     },
     {
       "call": "sandbox_exec {\"command\":\"cat new/b.php; ls -a\"}",
-      "result": "Код выхода: 0\n--- stdout ---\n<?php echo \"🦔\";.\n..\nlink_dir\nnew\nsrc"
+      "result": "Код выхода: 0\n--- stdout ---\n<?php echo \"🦔\";.\n..\nnew\nsrc"
     },
     {
       "call": "sandbox_put_file {\"path\":\"src/a.php\",\"content\":\"<?php echo 2;\"}",
@@ -49,8 +49,8 @@
       "result": "Ошибка: Недопустимый путь в песочнице (выход за пределы через ..): ../etc\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type, sandbox_start, sandbox_exec, sandbox_stop, sandbox_put_file, sandbox_run."
     },
     {
-      "call": "sandbox_export {\"path\":\"link_dir/x.php\"}",
-      "result": "Ошибка: Нет такого файла или папки в песочнице: link_dir/x.php (find: './link_dir/x.php': Not a directory)\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type, sandbox_start, sandbox_exec, sandbox_stop, sandbox_put_file, sandbox_run."
+      "call": "sandbox_export {\"path\":\"nope/x.php\"}",
+      "result": "Ошибка: Нет такого файла или папки в песочнице: nope/x.php (find: './nope/x.php': No such file or directory)\nДругие инструменты: search, read_file, head_file, tail_file, count_lines, list_dir, file_type, sandbox_start, sandbox_exec, sandbox_stop, sandbox_put_file, sandbox_run."
     },
     {
       "call": "sandbox_export {\"path\":\"/etc/passwd\"}",
@@ -72,7 +72,6 @@
   "log": [
     "Запускаю locai-sb-ID (locai/php-sandbox:8.3, сеть: none)...",
     "Копирую проект в /tmp/workspace...",
-    "Внимание: при копировании: tar: some links in this archive could lead outside the folder it is unpacked into. Each is saved as a plain file that holds its target, and the rest is unpacked as usual. Leave them as files if the archive came from someone else: a later write to such a link can overwrite files anywhere. If you made this archive yourself and need the links, ask the person you are working for.; tar: saved as a file: \"link_dir\"",
     "Песочница ID запущена",
     "В проект перенесено: +0, ~1 (src)",
     "В проект перенесено: +1, ~0 (/tmp/workspace/new)",
@@ -81,7 +80,6 @@
   ],
   "files": [
     ".git/HEAD: ref",
-    "link_dir -> link",
     "out/b.php: <?php echo \"🦔\";",
     "src/a.php: <?php echo 2;"
   ]

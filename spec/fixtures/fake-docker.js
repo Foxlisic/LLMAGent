@@ -57,7 +57,8 @@ if (cmd === '--version') {
         }
         return s;
     };
-    const env = { ...process.env, PATH: `${process.env.FAKE_DOCKER_IMAGE_PATH ?? ''}:${process.env.PATH}` };
+    // как в контейнере: язык C (сообщения программ не зависят от языка хоста)
+    const env = { ...process.env, LC_ALL: 'C', LANGUAGE: '', PATH: `${process.env.FAKE_DOCKER_IMAGE_PATH ?? ''}:${process.env.PATH}` };
     const r = spawnSync(command[0], command.slice(1).map(host), { cwd: host(rest[w + 1]), env });
     if (r.error) fail(`docker: exec: "${command[0]}": executable file not found in $PATH`, 127);
     process.stdout.write(r.stdout ?? '');
@@ -122,7 +123,8 @@ if (cmd === '--version') {
     const argv = rest.slice(i + 1).map(map);
     const cwd = workdir.startsWith('/tmp/') ? path.join(root, workdir) : c.Mount;
     fs.mkdirSync(cwd, { recursive: true });
-    const r = spawnSync(argv[0], argv.slice(1), { cwd, input: stdin ?? undefined });
+    // как в контейнере: язык C (сообщения tar/find/sh не зависят от языка хоста)
+    const r = spawnSync(argv[0], argv.slice(1), { cwd, input: stdin ?? undefined, env: { ...process.env, LC_ALL: 'C', LANGUAGE: '' } });
     process.stdout.write(r.stdout ?? '');
     process.stderr.write(r.stderr ?? '');
     process.exit(r.status ?? 137);

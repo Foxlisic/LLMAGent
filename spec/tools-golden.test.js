@@ -22,12 +22,16 @@ test('ToolRunner: ответы модели на вызовы — как в эт
     fs.writeFileSync(path.join(root, 'src/a.php'), Array.from({ length: 400 }, (_, i) => `<?php // строка ${i} 🦔`).join('\n'));
     fs.writeFileSync(path.join(root, 'small.txt'), 'один\nдва\n');
     fs.writeFileSync(path.join(root, 'bin.dat'), Buffer.from([1, 0, 2]));
+    // путь за корнем, который точно есть (рядом, во временной папке), и которого точно нет
+    const outside = fs.realpathSync(tmpDir(t, 'locai-golden-out-'));
+    const out = (/** @type {string} */ s) => s.replaceAll(path.basename(outside), 'OUTSIDE');
     const calls = [
         ['read_file', { path: 'small.txt' }, 8000],
         ['read_file', { path: 'src/a.php' }, 8000],
         ['read_file', { path: 'src/a.php' }, 500],
         ['read_file', { path: 'bin.dat' }, 8000],
-        ['read_file', { path: '../x' }, 8000],
+        ['read_file', { path: `../${path.basename(outside)}` }, 8000],
+        ['read_file', { path: '../locai-golden-no-such-file' }, 8000],
         ['read_file', {}, 8000],
         ['head_file', { path: 'src/a.php', lines: '3' }, 8000],
         ['head_file', { path: 'src/a.php', lines: 'x' }, 8000],
@@ -35,9 +39,9 @@ test('ToolRunner: ответы модели на вызовы — как в эт
         ['nope', {}, 8000],
     ];
     const runner = new ToolRunner(new ToolRegistry(cfg.tools_file, cfg.allowed_commands), root, 5);
-    const out = [];
+    const results = [];
     for (const [n, a, m] of calls) {
-        out.push({ call: `${n} ${JSON.stringify(a)} ${m}`, result: (await runner.run(String(n), JSON.stringify(a), Number(m))).replaceAll(root, 'ROOT') });
+        results.push({ call: out(`${n} ${JSON.stringify(a)} ${m}`), result: out((await runner.run(String(n), JSON.stringify(a), Number(m))).replaceAll(root, 'ROOT')) });
     }
-    golden('tools-run', out);
+    golden('tools-run', results);
 });

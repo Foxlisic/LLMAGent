@@ -35,6 +35,21 @@ function clean(root) {
 }
 const tempDirs = () => fs.readdirSync(os.tmpdir()).filter((d) => /^locai-pandoc-[0-9a-f]{12}$/.test(d)).sort();
 
+/**
+ * Своя временная папка (TMPDIR) на тест: папки результата pandoc появляются только в ней, параллельные файлы
+ * тестов (pandoc-golden) свои создают в другом месте — сравнение «до/после» не ловит чужие.
+ * @param {import('node:test').TestContext} t
+ */
+function ownTmp(t) {
+    const dir = fs.realpathSync(tmpDir(t, 'locai-pdtmp-'));
+    const saved = process.env.TMPDIR;
+    process.env.TMPDIR = dir;
+    t.after(() => {
+        if (saved === undefined) delete process.env.TMPDIR;
+        else process.env.TMPDIR = saved;
+    });
+}
+
 /** @param {ToolRunner} runner */
 const caller = (runner) => (/** @type {object} */ args) => runner.run('pandoc_convert', JSON.stringify(args), 4000);
 
@@ -90,6 +105,7 @@ test('host: отказы до запуска pandoc, аргументы pandoc, 
     const tools = new PandocTools(root, { mode: 'host', bin: fake.pandoc, css: path.join(root, 'storage/pandoc.css'), pdf_engine: fake.weasyprint, timeout: 10 });
     await tools.register(runner);
     const call = caller(runner);
+    ownTmp(t);
     const before = tempDirs();
 
     for (const args of [{ paths: '../x.md' }, { paths: '/etc/passwd' }, { paths: 'docs' }, { paths: 'docs/guide.md', format: 'epub' },
@@ -172,6 +188,7 @@ test('docker run: без сети, только чтение, без прав, �
     await tools.register(runner);
     assert.match(tools.description(), /контейнере/);
     assert.doesNotMatch(tools.description() + runner.hints(), /на хосте/);
+    ownTmp(t);
     const before = tempDirs();
 
     assert.match(await caller(runner)({ paths: 'docs/guide.md', format: 'html' }), /^Готово \(pandoc в контейнере/);

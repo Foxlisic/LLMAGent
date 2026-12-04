@@ -28,21 +28,21 @@ const CALLS = [
     ['sandbox_export', { path: '/tmp/workspace/new', dest: 'out' }],
     ['sandbox_export', { path: 'src' }],
     ['sandbox_export', { path: '../etc' }],
-    ['sandbox_export', { path: 'link_dir/x.php' }],
+    ['sandbox_export', { path: 'nope/x.php' }],
     ['sandbox_export', { path: '/etc/passwd' }],
     ['sandbox_exec', { id: 'ffffff', command: 'ls' }],
     ['sandbox_stop', {}],
     ['sandbox_exec', { command: 'ls' }],
 ].map(([n, a]) => [n, JSON.stringify(a)]);
 
-/** Проект: файлы, .git (не копируется), симлинк наружу */
+/** Проект: файлы и .git (не копируется). Симлинков нет: как их копирует tar, зависит от его версии на хосте
+ * (подставной docker выполняет команды хоста); отказ переносить симлинк проверяет sandbox.test.js */
 function project(t) {
     const root = fs.realpathSync(tmpDir(t, 'locai-sbproj-'));
     fs.mkdirSync(path.join(root, 'src'));
     fs.mkdirSync(path.join(root, '.git'));
     fs.writeFileSync(path.join(root, 'src/a.php'), '<?php echo 1;');
     fs.writeFileSync(path.join(root, '.git/HEAD'), 'ref');
-    fs.symlinkSync('/tmp', path.join(root, 'link_dir'));
     return root;
 }
 
@@ -50,9 +50,10 @@ function project(t) {
 function norm(s, { proj, dock }) {
     return String(s)
         .replaceAll(proj, 'PROJ').replaceAll(dock, 'DOCK')
+        // pid и время — до правила «6 hex-символов = id»: шестизначный pid (123456) — тоже hex
+        .replace(/"locai\.owner": "\d+"/g, '"locai.owner": "PID"').replace(/"locai\.started": "\d+"/g, '"locai.started": "T"')
         .replace(/(?<![a-f0-9])[a-f0-9]{6}(?![a-f0-9])/g, 'ID')
         .replace(/locai-(docker|sbproj)-\w+/g, 'TMP')
-        .replace(/"locai\.owner": "\d+"/g, '"locai.owner": "PID"').replace(/"locai\.started": "\d+"/g, '"locai.started": "T"')
         .replaceAll(ROOT, 'LOCAI');
 }
 
@@ -81,7 +82,7 @@ test('sandbox_*: ответы, вызовы docker, compose и перенос �
     ok(9, /добавлено 1, заменено 0[\s\S]*\n\+ out\/b\.php\n/);
     ok(10, /без изменений 1[\s\S]*Файлы в проекте уже совпадают с песочницей\./);
     ok(11, /^Ошибка: Недопустимый путь в песочнице \(выход за пределы через \.\.\)/);
-    ok(12, /^Ошибка: (Нет такого файла|Папка link_dir)/);
+    ok(12, /^Ошибка: Нет такого файла или папки в песочнице: nope\/x\.php \(find: '\.\/nope\/x\.php': No such file or directory\)/);
     ok(13, /^Ошибка: Переносить можно только из \/tmp\/workspace: \/etc\/passwd/);
     ok(14, /^Ошибка: Песочница ffffff не из этого сеанса/);
     ok(15, /остановлена, изменения в ней удалены/);

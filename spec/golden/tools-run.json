@@ -16,8 +16,12 @@
     "result": "Ошибка: Похоже на бинарный файл — такие не читаем\nДругие инструменты: search, head_file, tail_file, count_lines, list_dir, file_type."
   },
   {
-    "call": "read_file {\"path\":\"../x\"} 8000",
-    "result": "Ошибка: Путь вне проекта: ../x\nДругие инструменты: search, head_file, tail_file, count_lines, list_dir, file_type."
+    "call": "read_file {\"path\":\"../OUTSIDE\"} 8000",
+    "result": "Ошибка: Путь вне проекта: ../OUTSIDE\nДругие инструменты: search, head_file, tail_file, count_lines, list_dir, file_type."
+  },
+  {
+    "call": "read_file {\"path\":\"../locai-golden-no-such-file\"} 8000",
+    "result": "Ошибка: Путь не найден: ../locai-golden-no-such-file\nДругие инструменты: search, head_file, tail_file, count_lines, list_dir, file_type."
   },
   {
     "call": "read_file {} 8000",

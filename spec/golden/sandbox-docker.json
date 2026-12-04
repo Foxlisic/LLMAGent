@@ -494,7 +494,7 @@
       "/tmp/workspace",
       "locai-sb-ID",
       "find",
-      "./link_dir/x.php",
+      "./nope/x.php",
       "(",
       "-name",
       ".git",

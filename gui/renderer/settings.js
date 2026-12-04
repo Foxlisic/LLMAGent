@@ -127,6 +127,25 @@ function renderSettings(s) {
   }
   reasoning.value = v.reasoning ?? '';
   model.addEventListener('change', fillAsModel);
+
+  // Кто распознаёт картинки: модель чата или своя (только модели с vision: true в llm.json)
+  const sees = (name) => s.options.models.find((m) => m.name === name)?.vision ?? false;
+  const vision = node('select', 'settings-input');
+  vision.name = 'vision_model';
+  const asChat = node('option');
+  asChat.value = '';
+  const fillAsChat = () => {
+    asChat.textContent = `Модель чата (${model.value}${sees(model.value) ? '' : ' — не понимает картинки'})`;
+  };
+  fillAsChat();
+  vision.append(asChat);
+  for (const m of s.options.models.filter((x) => x.vision)) {
+    const opt = node('option', null, m.description ? `${m.name} — ${m.description}` : m.name);
+    opt.value = m.name;
+    vision.append(opt);
+  }
+  vision.value = v.vision_model ?? '';
+  model.addEventListener('change', fillAsChat);
   const profile = s.options.profiles.length > 0 ? select(s.options.profiles, v.docker_profile) : null;
   if (profile) profile.name = 'docker_profile';
 
@@ -203,6 +222,7 @@ function renderSettings(s) {
     title, note,
     field('Рабочий каталог', rootRow, { own: own.has('root'), reset: resetField('root'), hint: `Корень проекта для инструментов и памяти. По умолчанию: ${d.root}` }),
     field('Модель', model, { own: own.has('model'), reset: resetField('model'), hint: 'Из storage/llm.json' }),
+    field('Распознавание картинок', vision, { own: own.has('vision_model'), reset: resetField('vision_model'), hint: 'Модель, которая описывает присланные картинки (vision: true в llm.json). Описание идёт агенту вместе с картинкой, а в дальнейшем диалоге — вместо неё' }),
     field('Рассуждения', reasoning, { own: own.has('reasoning'), reset: resetField('reasoning'), hint: 'Уровень рассуждений (reasoning_effort): меньше — быстрее ответ, больше — тщательнее. По умолчанию — как у модели в llm.json' }),
     ...(profile ? [field('Профиль песочницы', profile, { own: own.has('docker_profile'), reset: resetField('docker_profile'), hint: 'Из storage/docker.json — с ним запускается sandbox_start, если модель не указала другой' })] : []),
     field('Главный системный промпт', prompt, { own: own.has('prompt'), reset: resetField('prompt'), hint: 'Начало системного промпта. За ним агент добавляет части ниже (память проекта, правила инструментов). Пусто — по умолчанию' }),
@@ -237,6 +257,7 @@ function collect() {
     root: f.querySelector('[name=root]').value,
     model: f.querySelector('[name=model]').value,
     reasoning: f.querySelector('[name=reasoning]').value || null,
+    vision_model: f.querySelector('[name=vision_model]').value || null,
     docker_profile: f.querySelector('[name=docker_profile]')?.value ?? null,
     prompt: f.querySelector('[name=prompt]').value,
     prompts: Object.fromEntries([...f.querySelectorAll('textarea[data-part]')].map((a) => [a.dataset.part, a.value])),

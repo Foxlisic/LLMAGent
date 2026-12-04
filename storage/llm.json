@@ -7,6 +7,7 @@
             "model": "qwen3.8-flash-next-iq3_xxs",
             "stream": true,
             "context_tokens": 128000,
+            "vision": true,
             "reasoning_effort": "high",
             "options": {
                 "temperature": 0.6
@@ -19,6 +20,7 @@
             "model": "qwen3:8b",
             "stream": true,
             "context_tokens": 32768,
+            "vision": false,
             "options": {
                 "temperature": 0.6
             }
@@ -31,6 +33,7 @@
             "api_key_env": "OPENAI_API_KEY",
             "stream": true,
             "context_tokens": 128000,
+            "vision": true,
             "timeout": 300,
             "options": {}
         }

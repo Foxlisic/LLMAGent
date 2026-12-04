@@ -82,6 +82,25 @@ const MIGRATIONS = [
   CREATE INDEX idx_chats_project ON chats(project_id);
   CREATE INDEX idx_folders_project ON folders(project_id);
   `,
+  // v5: картинки к сообщениям — уже пересобранные окном PNG (data), описание от модели (распознавание)
+  `
+  CREATE TABLE images (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id     INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,
+    message_id  INTEGER REFERENCES messages(id) ON DELETE CASCADE,
+    name        TEXT    NOT NULL,
+    width       INTEGER NOT NULL,
+    height      INTEGER NOT NULL,
+    bytes       INTEGER NOT NULL,
+    data        BLOB    NOT NULL,
+    description TEXT    NOT NULL DEFAULT '',
+    status      TEXT    NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending', 'done', 'error', 'skipped')),
+    created_at  INTEGER NOT NULL
+  );
+  CREATE INDEX idx_images_message ON images(message_id);
+  CREATE INDEX idx_images_chat ON images(chat_id);
+  `,
 ];
 
 export const DEFAULT_CHAT_TITLE = 'Новый чат';
@@ -106,6 +125,8 @@ const DEFAULT_SETTINGS = {
  * @typedef {{id: number, title: string, archived: boolean, collapsed: boolean, settings: Settings,
  *   created_at: number, updated_at: number}} ProjectRow
  * @typedef {ProjectRow & {project_id: number}} FolderRow
+ * @typedef {{id: number, chat_id: number, message_id: ?number, name: string, width: number, height: number,
+ *   bytes: number, description: string, status: 'pending'|'done'|'error'|'skipped', created_at: number}} ImageRow
  */
 export class Store {
   /** @param {string} file */
@@ -176,6 +197,11 @@ export class Store {
       collapseFolder: db.prepare('UPDATE folders SET collapsed = ? WHERE id = ?'),
       folderSettings: db.prepare('UPDATE folders SET settings = ?, updated_at = ? WHERE id = ?'),
       deleteFolder:  db.prepare('DELETE FROM folders WHERE id = ?'),
+      addImage:      db.prepare('INSERT INTO images (chat_id, message_id, name, width, height, bytes, data, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'),
+      listImages:    db.prepare('SELECT id, chat_id, message_id, name, width, height, bytes, description, status, created_at FROM images WHERE chat_id = ? ORDER BY id'),
+      getImage:      db.prepare('SELECT id, chat_id, message_id, name, width, height, bytes, description, status, created_at FROM images WHERE id = ?'),
+      imageData:     db.prepare('SELECT data FROM images WHERE id = ?'),
+      updateImage:   db.prepare('UPDATE images SET description = ?, status = ? WHERE id = ?'),
       countMessages: db.prepare('SELECT COUNT(*) AS n FROM messages WHERE chat_id = ?'),
       touchChat:     db.prepare('UPDATE chats SET updated_at = ? WHERE id = ?'),
       listMessages:  db.prepare('SELECT * FROM messages WHERE chat_id = ? ORDER BY id'),
@@ -467,6 +493,54 @@ export class Store {
     const project = this.getProject(id);
     if (project === null) throw new Error(`Нет проекта №${id}`);
     return project;
+  }
+
+  // ---------- Картинки ----------
+
+  /**
+   * @param {number} chatId
+   * @param {number} messageId
+   * @param {{name: string, width: number, height: number, data: Uint8Array}} image PNG, уже пересобранный
+   * @returns {ImageRow}
+   */
+  addImage(chatId, messageId, { name, width, height, data }) {
+    const { lastInsertRowid } = this.q.addImage.run(chatId, messageId, name, width, height, data.byteLength, data, Date.now());
+    return /** @type {ImageRow} */ (this.getImage(Number(lastInsertRowid)));
+  }
+
+  /**
+   * Картинки чата без самих данных
+   * @param {number} chatId
+   * @returns {ImageRow[]}
+   */
+  listImages(chatId) {
+    return /** @type {ImageRow[]} */ (/** @type {unknown} */ (this.q.listImages.all(chatId)));
+  }
+
+  /**
+   * @param {number} id
+   * @returns {?ImageRow}
+   */
+  getImage(id) {
+    return /** @type {?ImageRow} */ (/** @type {unknown} */ (this.q.getImage.get(id) ?? null));
+  }
+
+  /**
+   * PNG картинки
+   * @param {number} id
+   * @returns {?Uint8Array}
+   */
+  imageData(id) {
+    const row = this.q.imageData.get(id);
+    return row ? /** @type {Uint8Array} */ (row.data) : null;
+  }
+
+  /**
+   * @param {number} id
+   * @param {{description: string, status: 'pending'|'done'|'error'|'skipped'}} fields
+   */
+  updateImage(id, { description, status }) {
+    this.q.updateImage.run(description, status, id);
   }
 
   // ---------- Сообщения ----------

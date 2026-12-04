@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self'; style-src 'self'">
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:">
   <title>Agent Ask</title>
   <link rel="stylesheet" href="vendor/highlight.css">
   <link rel="stylesheet" href="styles.css">
@@ -184,12 +184,16 @@
           <button class="notice-btn">Подробнее</button>
         </div>
 
-        <div class="composer">
+        <div class="composer" id="composer">
+          <!-- Картинки к вопросу: «+», вставка из буфера, перетаскивание (images.js) -->
+          <div class="attachments" id="attachments" hidden></div>
           <textarea id="composer-input" rows="2" placeholder="Напишите сообщение…"></textarea>
           <div class="composer-row">
-            <button class="icon-btn" title="Добавить" aria-label="Добавить">
+            <button class="icon-btn" id="btn-attach" title="Добавить картинку (PNG, JPEG)" aria-label="Добавить картинку">
               <svg class="icon"><use href="#i-plus"/></svg>
             </button>
+            <input type="file" id="file-input" accept="image/png,image/jpeg" multiple hidden>
+            <span class="attach-error" id="attach-error" hidden></span>
           </div>
         </div>
 
@@ -236,6 +240,7 @@
   <script src="markdown.js"></script>
   <script src="sidebar.js"></script>
   <script src="settings.js"></script>
+  <script src="images.js"></script>
   <script src="renderer.js"></script>
 
 

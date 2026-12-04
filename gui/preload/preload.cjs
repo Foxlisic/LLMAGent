@@ -22,7 +22,12 @@ contextBridge.exposeInMainWorld('api', {
 
   chat: {
     history: (chatId) => ipcRenderer.invoke('chat:history', chatId),
-    send: (chatId, text) => ipcRenderer.invoke('chat:send', chatId, text),
+    // images: [{name, data: Uint8Array}] — картинки к вопросу
+    send: (chatId, text, images = []) => ipcRenderer.invoke('chat:send', chatId, text, images),
+    // PNG картинки (Uint8Array)
+    image: (id) => ipcRenderer.invoke('chat:image', id),
+    // { chatId, image } — картинка распознана (описание, status)
+    onImage: (callback) => subscribe('chat:image', callback),
     stop: (chatId) => ipcRenderer.send('chat:stop', chatId),
 
     // { chatId, messageId, content, reasoning } — очередной кусок ответа

@@ -9,6 +9,8 @@ import { createSession } from '../../lib/app/session.js';
 import { Client, LlmError, ModelRegistry } from '../../lib/llm/index.js';
 import { DEFAULT_CHAT_TITLE } from './db.js';
 import { SettingsCatalog } from './settings.js';
+import { IMAGE_MAX_COUNT } from './images.js';
+import { describeImage, withImages } from '../../lib/agent/vision.js';
 import { DEFAULT_PROMPTS } from '../../lib/agent/prompts.js';
 
 const FLUSH_INTERVAL_MS = 500; // как часто сохранять в БД частичный ответ
@@ -18,6 +20,8 @@ const AUTO_TITLE_MAX = 60;     // название нового чата — н�
 /**
  * @typedef {import('./db.js').Store} Store
  * @typedef {import('./db.js').MessageRow} MessageRow
+ * @typedef {import('./db.js').ImageRow} ImageRow
+ * @typedef {import('./images.js').ImageCodec} ImageCodec
  * @typedef {import('../../lib/app/session.js').Session} Session
  * @typedef {(channel: string, payload: object) => void} Emit
  * @typedef {import('../../lib/app/session.js').ToolEvent} ToolEvent
@@ -33,6 +37,7 @@ const AUTO_TITLE_MAX = 60;     // название нового чата — н�
  *   настройки + модель из llm.json (по умолчанию ModelRegistry.apply)
  * @property {string} [baseDir]  корень LocAI (Dockerfile песочницы)
  * @property {?string} [root]    рабочий каталог по умолчанию; null — tools_root из config.json или текущая папка
+ * @property {?ImageCodec} [codec] проверка и пересборка картинок (main.js — на nativeImage); null — без картинок
  */
 
 /**
@@ -70,6 +75,7 @@ export class ChatService {
         this._load = opts.load ?? (() => loadConfig());
         this._apply = opts.apply ?? applyModel;
         this._baseDir = opts.baseDir ?? ROOT;
+        this._codec = opts.codec ?? null;
         this.catalog = new SettingsCatalog({ load: this._load, root: opts.root ?? null });
         /** @type {Map<string, Client>} клиент — один на модель и уровень рассуждений */
         this._clients = new Map();
@@ -83,11 +89,25 @@ export class ChatService {
      */
     history(chatId) {
         const chat = this.store.requireChat(chatId);
-        const messages = this.store.listMessages(chatId).map((m) => {
+        const messages = this._withImages(chatId).map((m) => {
             const live = this.live.get(m.id);
             return live === undefined ? m : { ...m, ...live, steps: [...live.steps] };
         });
         return { chat, messages, busy: this.active.has(chatId) };
+    }
+
+    /**
+     * Сообщения чата с их картинками (без данных)
+     * @param {number} chatId
+     */
+    _withImages(chatId) {
+        /** @type {Map<number, ImageRow[]>} */
+        const byMessage = new Map();
+        for (const img of this.store.listImages(chatId)) {
+            if (img.message_id === null) continue;
+            byMessage.set(img.message_id, [...(byMessage.get(img.message_id) ?? []), img]);
+        }
+        return this.store.listMessages(chatId).map((m) => ({ ...m, images: byMessage.get(m.id) ?? [] }));
     }
 
     // ---------- Список: проекты, папки, чаты ----------
@@ -292,6 +312,23 @@ export class ChatService {
     }
 
     /**
+     * Настройки и клиент модели (клиент — один на модель и уровень рассуждений)
+     * @param {string} model
+     * @param {?string} reasoning null — как у модели в llm.json
+     */
+    _clientFor(model, reasoning) {
+        const config = this._apply(this._load(), model);
+        if (reasoning !== null) config.reasoning_effort = reasoning;
+        const key = `${model}|${reasoning ?? ''}`;
+        let client = this._clients.get(key);
+        if (client === undefined) {
+            client = new Client(config);
+            this._clients.set(key, client);
+        }
+        return { config, client };
+    }
+
+    /**
      * Модель чата для записи в сообщение (настройки с ошибкой — null: ошибку покажет сам ответ)
      * @param {{settings: Record<string, any>}} chat
      */
@@ -324,25 +361,30 @@ export class ChatService {
      * @param {number} chatId
      * @param {unknown} text
      */
-    send(chatId, text) {
+    send(chatId, text, images = []) {
         const question = String(text ?? '').trim();
-        if (!question) throw new Error('Пустое сообщение');
+        if (!question && images.length === 0) throw new Error('Пустое сообщение');
         if (this.active.has(chatId)) throw new Error('Ответ ещё генерируется');
         const chat = this.store.requireChat(chatId);
+        if (images.length > IMAGE_MAX_COUNT) throw new Error(`Не больше ${IMAGE_MAX_COUNT} картинок к сообщению`);
+        if (images.length > 0 && this._codec === null) throw new Error('Картинки здесь не поддерживаются');
+        // все картинки пересобираются до записи: одна битая — сообщение не уходит
+        const clean = images.map((img) => /** @type {ImageCodec} */ (this._codec).normalize(img.data, img.name));
 
         // первый вопрос даёт название новому чату; написали в архивный — он возвращается в список
         if (chat.title === DEFAULT_CHAT_TITLE && this.store.countMessages(chatId) === 0) {
-            this.store.renameChat(chatId, autoTitle(question));
+            this.store.renameChat(chatId, autoTitle(question || clean[0].name));
         }
         if (chat.archived) this.store.archiveChat(chatId, false);
 
-        const userMessage = this.store.addMessage(chatId, 'user', question);
+        const userRow = this.store.addMessage(chatId, 'user', question);
+        const userMessage = { ...userRow, images: clean.map((img) => this.store.addImage(chatId, userRow.id, img)) };
         const assistantMessage = this.store.addMessage(chatId, 'assistant', '', { status: 'streaming', model: this._modelOf(chat) });
 
         const controller = new AbortController();
         this.active.set(chatId, controller);
 
-        const job = this.generate(chatId, question, userMessage.id, assistantMessage.id, controller)
+        const job = this.generate(chatId, question, userMessage.id, assistantMessage.id, controller, userMessage.images)
             .finally(() => {
                 // только свой: следующий вопрос мог уже начаться (chat:done освобождает чат раньше)
                 if (this.active.get(chatId) === controller) this.active.delete(chatId);
@@ -362,8 +404,9 @@ export class ChatService {
      * @param {number} userId
      * @param {number} messageId
      * @param {AbortController} controller
+     * @param {ImageRow[]} [images] картинки вопроса — сначала распознаются, потом идут агенту
      */
-    async generate(chatId, question, userId, messageId, controller) {
+    async generate(chatId, question, userId, messageId, controller, images = []) {
         const state = {
             content: '', reasoning: '', status: 'streaming', /** @type {?string} */ error: null,
             /** @type {Step[]} */ steps: [], /** @type {?Stats} */ stats: null,
@@ -430,7 +473,9 @@ export class ChatService {
 
         try {
             const session = await this.session(chatId, [userId, messageId]);
-            const response = await session.agent.ask(question, push, { signal: controller.signal });
+            const seen = await this._recognize(chatId, images, upsert, controller.signal);
+            const urls = seen.length > 0 && this._modelSees(chatId) ? seen.map((img) => this._dataUrl(img.id)) : [];
+            const response = await session.agent.ask(withImages(question, seen), push, { signal: controller.signal, images: urls });
             state.status = controller.signal.aborted || response.finishReason === 'stopped' ? 'stopped' : 'done';
             state.stats = answerStats(response, session.agent, (performance.now() - started) / 1000);
         } catch (err) {
@@ -454,6 +499,82 @@ export class ChatService {
         this._changed(); // «отвечает» снят
     }
 
+    // ---------- Картинки ----------
+
+    /**
+     * Распознать картинки вопроса моделью из свойств (vision_model; null — модель чата). Каждая — шагом ответа
+     * «Распознавание картинки»; описание сохраняется и рассылается окну (chat:image). Не вышло — в вопрос уйдёт
+     * отметка «не распознана», ответ продолжается.
+     * @param {number} chatId
+     * @param {ImageRow[]} images
+     * @param {(step: Step) => void} upsert
+     * @param {AbortSignal} signal
+     * @returns {Promise<ImageRow[]>}
+     */
+    async _recognize(chatId, images, upsert, signal) {
+        if (images.length === 0) return [];
+        const values = this.catalog.effective(this.store.requireChat(chatId).settings);
+        const model = values.vision_model ?? values.model;
+        const sees = this.catalog.info().options.models.find((m) => m.name === model)?.vision ?? false;
+        const prompt = values.prompts.vision;
+        const out = [];
+        let n = 0;
+        for (const img of images) {
+            const step = {
+                id: `i${++n}`, kind: /** @type {const} */ ('tool'), name: 'describe_image', label: 'Распознавание картинки',
+                brief: `"${img.name}"`, args: JSON.stringify({ image: img.id, model }), truncated: false,
+            };
+            upsert({ ...step, status: 'running', summary: '', result: '' });
+            /** @type {ImageRow} */
+            let row;
+            if (!sees) {
+                const why = `модель «${model}» не понимает картинки (vision в llm.json) — выберите модель распознавания в свойствах`;
+                row = { ...img, description: why, status: 'skipped' };
+            } else {
+                try {
+                    const { client } = this._clientFor(model, null);
+                    const text = await describeImage(client, this._dataUrl(img.id), img.name, { prompt, signal });
+                    row = { ...img, description: text, status: 'done' };
+                } catch (err) {
+                    if (signal.aborted) throw err;
+                    row = { ...img, description: describeError(err), status: 'error' };
+                }
+            }
+            this.store.updateImage(img.id, { description: row.description, status: row.status });
+            this.emit('chat:image', { chatId, image: row });
+            const ok = row.status === 'done';
+            upsert({
+                ...step, status: ok ? 'ok' : 'error', summary: ok ? `${[...row.description].length} симв.` : row.description.split('\n')[0],
+                result: [...row.description].slice(0, RESULT_PREVIEW).join(''), truncated: [...row.description].length > RESULT_PREVIEW,
+            });
+            out.push(row);
+        }
+        return out;
+    }
+
+    /** Понимает ли картинки модель чата (vision в llm.json) — тогда картинки идут ей вместе с описанием @param {number} chatId */
+    _modelSees(chatId) {
+        const values = this.catalog.effective(this.store.requireChat(chatId).settings);
+        return this.catalog.info().options.models.find((m) => m.name === values.model)?.vision ?? false;
+    }
+
+    /** @param {number} id */
+    _dataUrl(id) {
+        const data = this.store.imageData(id);
+        if (data === null) throw new Error(`Нет картинки №${id}`);
+        return 'data:image/png;base64,' + Buffer.from(data).toString('base64');
+    }
+
+    /**
+     * PNG картинки для окна
+     * @param {number} id
+     */
+    image(id) {
+        const data = this.store.imageData(id);
+        if (data === null) throw new Error(`Нет картинки №${id}`);
+        return data;
+    }
+
     /**
      * Сеанс агента чата: при первом вопросе — новый, с перепиской из БД (кроме только что добавленных сообщений).
      * @param {number} chatId
@@ -466,14 +587,7 @@ export class ChatService {
             pending = (async () => {
                 // свойства чата (своё поверх настроек по умолчанию): модель, промпт, инструменты, песочница, каталог
                 const values = this.catalog.effective(this.store.requireChat(chatId).settings);
-                const config = this._apply(this._load(), values.model);
-                if (values.reasoning !== null) config.reasoning_effort = values.reasoning; // иначе — как у модели
-                const key = `${values.model}|${values.reasoning ?? ''}`;
-                let client = this._clients.get(key);
-                if (client === undefined) {
-                    client = new Client(config);
-                    this._clients.set(key, client);
-                }
+                const { config, client } = this._clientFor(values.model, values.reasoning);
                 const session = await createSession(config, client, {
                     root: values.root,
                     prompt: values.prompt,
@@ -484,7 +598,7 @@ export class ChatService {
                     log: (kind, text) => this.sinks.get(chatId)?.log(kind, text),
                     onTool: (event) => this.sinks.get(chatId)?.tool(event),
                 });
-                session.agent.restoreHistory(restorable(this.store.listMessages(chatId), exclude));
+                session.agent.restoreHistory(restorable(this._withImages(chatId), exclude));
                 return session;
             })();
             // не удалось (настройки, модель) — следующий вопрос попробует заново
@@ -514,7 +628,7 @@ export class ChatService {
 
 /**
  * Переписка для агента: пары «вопрос → ответ» с непустым ответом (ошибочные и пустые — пропускаются).
- * @param {MessageRow[]} messages
+ * @param {(MessageRow & {images?: ImageRow[]})[]} messages
  * @param {number[]} exclude
  * @returns {{role: string, content: string}[]}
  */
@@ -525,7 +639,8 @@ export function restorable(messages, exclude) {
         const m = list[i];
         const next = list[i + 1];
         if (m.role === 'user' && next?.role === 'assistant' && next.content !== '' && next.status !== 'error') {
-            out.push({ role: 'user', content: m.content }, { role: 'assistant', content: next.content });
+            // картинки прошлых ходов — их текстовыми отметками (сами картинки уходят модели только в своём ходе)
+            out.push({ role: 'user', content: withImages(m.content, m.images ?? []) }, { role: 'assistant', content: next.content });
             i++;
         }
     }

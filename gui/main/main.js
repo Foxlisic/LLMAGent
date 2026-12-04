@@ -3,9 +3,10 @@
 // ChatService; окно, preload и renderer перенесены из StrataChat без изменений внешнего вида.
 import fs from 'node:fs';
 import path from 'node:path';
-import { BrowserWindow, Menu, app, dialog, ipcMain, shell } from 'electron';
+import { BrowserWindow, Menu, app, dialog, ipcMain, nativeImage, shell } from 'electron';
 import { ROOT } from '../../config.js';
 import { ChatService, uiSettings } from './chat.js';
+import { createCodec } from './images.js';
 import { Store } from './db.js';
 
 const here = import.meta.dirname;
@@ -100,7 +101,23 @@ ipcMain.handle('window:is-maximized', (event) => senderWindow(event)?.isMaximize
 // ---------- Чат ----------
 
 ipcMain.handle('chat:history', (_event, chatId) => chat?.history(Number(chatId)));
-ipcMain.handle('chat:send', (_event, chatId, text) => chat?.send(Number(chatId), text));
+// images: [{name, data: Uint8Array}] — main проверяет и пересобирает их сам (images.js)
+ipcMain.handle('chat:send', (_event, chatId, text, images) => chat?.send(Number(chatId), text, imageList(images)));
+// PNG картинки сообщения (уже пересобранный) — окно показывает его через blob:
+ipcMain.handle('chat:image', (_event, id) => chat?.image(Number(id)));
+
+/**
+ * Картинки из окна: только {name, data: Uint8Array}, остальное отбрасывается
+ * @param {unknown} images
+ * @returns {{name: string, data: Uint8Array}[]}
+ */
+function imageList(images) {
+  if (!Array.isArray(images)) return [];
+  return images.map((img) => {
+    if (!img || !(img.data instanceof Uint8Array)) throw new Error('Картинка: ожидаются данные файла');
+    return { name: String(img.name ?? ''), data: img.data };
+  });
+}
 ipcMain.on('chat:stop', (_event, chatId) => chat?.stop(Number(chatId)));
 
 // ---------- Список: проекты, папки, чаты (после изменений — событие chats:changed во все окна) ----------
@@ -146,7 +163,7 @@ ipcMain.handle('settings:pick-dir', async (event, current) => {
 app.whenReady().then(() => {
   fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
   store = new Store(DB_FILE);
-  chat = new ChatService(store, broadcast);
+  chat = new ChatService(store, broadcast, { codec: createCodec(nativeImage) });
 
   Menu.setApplicationMenu(null); // убираем верхнее меню
   createWindow();

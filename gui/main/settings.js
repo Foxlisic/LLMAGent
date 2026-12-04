@@ -4,6 +4,7 @@
 //   prompts         — остальные части системного промпта и промпт сжатия диалога (lib/agent/prompts.js), ключ → текст;
 //   tools_off       — выключенные инструменты (по умолчанию включены все из storage/tool.json);
 //   model           — модель из storage/llm.json;
+//   vision_model    — кто распознаёт присланные картинки: модель из llm.json с vision: true; null — модель чата;
 //   reasoning       — уровень рассуждений (reasoning_effort); null — как у модели в llm.json;
 //   docker_profile  — профиль песочницы из storage/docker.json по умолчанию;
 //   root            — рабочий каталог (корень проекта для инструментов и памяти).
@@ -20,17 +21,19 @@ import { REASONING_LEVELS } from '../../lib/llm/reasoning.js';
 import { ToolRegistry } from '../../lib/tools/registry.js';
 
 /**
- * @typedef {{prompt: string, prompts: Record<string, string>, tools_off: string[], model: string, reasoning: ?string, docker_profile: ?string,
+ * @typedef {{prompt: string, prompts: Record<string, string>, tools_off: string[], model: string,
+ *   vision_model: ?string, reasoning: ?string, docker_profile: ?string,
  *   root: string}} Values
  * @typedef {{name: string, description: string}} Option
- * @typedef {Option & {reasoning: ?string}} ModelOption  reasoning — reasoning_effort модели в llm.json
+ * @typedef {Option & {reasoning: ?string, vision: boolean}} ModelOption
+ *   reasoning — reasoning_effort модели в llm.json; vision — понимает картинки (vision: true в llm.json)
  * @typedef {{name: string, label: string, description: string}} ToolOption
  * @typedef {{key: string, title: string, where: string}} PromptOption
  * @typedef {{models: ModelOption[], reasoning: string[], profiles: Option[], tools: ToolOption[],
  *   prompts: PromptOption[]}} Options
  */
 
-export const FIELDS = /** @type {const} */ (['prompt', 'prompts', 'tools_off', 'model', 'reasoning', 'docker_profile', 'root']);
+export const FIELDS = /** @type {const} */ (['prompt', 'prompts', 'tools_off', 'model', 'vision_model', 'reasoning', 'docker_profile', 'root']);
 
 export class SettingsCatalog {
     /**
@@ -52,6 +55,7 @@ export class SettingsCatalog {
         const models = Object.entries(registry.all()).map(([name, m]) => ({
             name, description: String(m.description ?? ''),
             reasoning: typeof m.reasoning_effort === 'string' ? m.reasoning_effort : null,
+            vision: /** @type {Record<string, any>} */ (m).vision === true,
         }));
 
         const docker = readJson(config.docker_file);
@@ -72,6 +76,7 @@ export class SettingsCatalog {
                 prompts: { ...DEFAULT_PROMPTS },
                 tools_off: [],
                 model: registry.selected(),
+                vision_model: null,
                 reasoning: null,
                 docker_profile: defaultProfile,
                 root: this._root ?? config.tools_root ?? process.cwd(),
@@ -136,6 +141,14 @@ export class SettingsCatalog {
         const model = String(values.model ?? '');
         if (!options.models.some((m) => m.name === model)) throw new Error(`Нет модели «${model}» в llm.json`);
         if (model !== defaults.model) out.model = model;
+
+        const vision = values.vision_model === null || values.vision_model === undefined ? '' : String(values.vision_model);
+        if (vision !== '') {
+            const m = options.models.find((x) => x.name === vision);
+            if (!m) throw new Error(`Нет модели «${vision}» в llm.json`);
+            if (!m.vision) throw new Error(`Модель «${vision}» не понимает картинки (нет vision: true в llm.json)`);
+            out.vision_model = vision;
+        }
 
         const reasoning = values.reasoning === null || values.reasoning === undefined ? '' : String(values.reasoning);
         if (reasoning !== '') {

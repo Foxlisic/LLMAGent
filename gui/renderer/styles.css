@@ -582,7 +582,8 @@ body.maximized .icon-restore  { display: block; }
 /* Сообщение пользователя — «пузырь» справа */
 .message-user {
   display: flex;
-  justify-content: flex-end;
+  flex-direction: column;
+  align-items: flex-end;
 }
 
 .message-user .message-text {
@@ -1091,3 +1092,72 @@ body.maximized .icon-restore  { display: block; }
 .settings-part > .settings-hint { margin-bottom: 8px; }
 .settings-part > summary::before { content: '▸'; color: #999; width: 10px; }
 .settings-part[open] > summary::before { content: '▾'; }
+
+/* ===== Картинки: вложения под полем ввода и в ленте (images.js) ===== */
+
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px 0;
+}
+
+.attachment {
+  position: relative;
+  width: 64px;
+  height: 64px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #f3f3f3;
+}
+
+.attachment img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+.attachment-del {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.6);
+  color: #fff;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.attach-error { color: #c0392b; font-size: 12.5px; margin-left: 8px; }
+
+.composer.drop-over { outline: 2px dashed rgba(30, 100, 200, 0.5); outline-offset: -2px; }
+
+.message-user .message-images {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.message-image { margin: 0; max-width: 260px; }
+.message-image.zoomed { max-width: 100%; flex-basis: 100%; }
+
+.message-image img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: zoom-in;
+  background: #fff;
+}
+
+.message-image.zoomed img { width: auto !important; cursor: zoom-out; }
+
+.image-caption { margin-top: 3px; font-size: calc(12px * var(--chat-scale)); color: var(--muted); }
+.image-caption > summary { cursor: pointer; }
+.image-error .image-caption > summary,
+.image-skipped .image-caption > summary { color: #c0392b; }
+.image-description { white-space: pre-wrap; margin-top: 4px; color: var(--text); }

@@ -117,7 +117,18 @@ registration before the agent starts.
   modules (exported). Overrides: `BaseAgent.setPrompts()` (memory header/footer, tools, context, folder's
   summarize prompt), `ToolRunner.setPrompts()` (handler hints by `hintKey` — 4th arg of `addHandler`). The session
   gets only parts that differ from built-ins, so without own texts the system prompt is byte-identical (goldens).
-- Properties (`gui/main/settings.js`, `SettingsCatalog`): fields `prompt`, `prompts` (key → text, own parts only),
+- Images (step 38): DB v5 `images` (BLOB of the re-encoded PNG, `description`, `status` pending|done|error|skipped,
+  FK to chat and message, cascade). `gui/main/images.js` `createCodec(nativeImage)`: magic bytes PNG/JPEG only,
+  ≤ 20 MB, decode → resize to ≤ 1568 px → `toPNG()` (drops metadata and trailing data); tests use a fake nativeImage.
+  `ChatService.send(chatId, text, images)` normalizes all before writing (one bad file — nothing is saved).
+  `generate()` → `_recognize()`: per image a tool-like step `describe_image` («Распознавание картинки»), request via
+  `lib/agent/vision.js` `describeImage()` (non-stream, system prompt = prompt part `vision`) to `vision_model ??
+  model`; the model needs `vision: true` in llm.json, else `skipped`. `withImages()` appends `imagesNote()` marks to
+  the question; `BaseAgent.ask(text, onDelta, {images})` sends data URLs as `image_url` parts **only in that turn**
+  (history keeps the text; no calibration on such requests). `restorable()` rebuilds user turns with the marks.
+  Renderer `images.js` (loaded before `renderer.js`): attachments, `chat.image(id)` → blob URL (CSP `img-src blob:`),
+  `chat:image` updates the caption.
+- Properties (`gui/main/settings.js`, `SettingsCatalog`): fields `prompt`, `prompts` (key → text, own parts only), `vision_model`,
   `tools_off`, `model`, `reasoning`
   (`reasoning_effort` level or `null` = as the model in llm.json; options carry each model's own level),
   `docker_profile`, `root`; the `settings` column (JSON) stores **only overrides** of the defaults (`DEFAULT_PROMPT`, all tools on,

@@ -164,7 +164,8 @@ function renderMessage(m) {
     text.innerHTML = renderMarkdown(m.content, { final: m.status !== 'streaming' });
     node.append(text);
   } else {
-    node.append(el('div', 'message-text', m.content));
+    if (m.images?.length) node.append(renderImages(m.images));
+    if (m.content) node.append(el('div', 'message-text', m.content));
   }
   setStatus(node, m.status, m.error);
   if (m.stats) setStats(node, m.stats);
@@ -298,7 +299,7 @@ function setBusy(busy) {
 }
 
 function updateSendButton() {
-  btnSend.disabled = !streamingId && !input.value.trim();
+  btnSend.disabled = !streamingId && !input.value.trim() && !hasAttachments();
 }
 
 // ---------- Открыть чат ----------
@@ -470,11 +471,13 @@ async function start() {
 
 async function send() {
   const text = input.value.trim();
-  if (!text || streamingId || currentChatId === null) return;
+  if ((!text && !hasAttachments()) || streamingId || currentChatId === null) return;
 
   try {
     const chatId = currentChatId;
-    const { userMessage, assistantMessage } = await chatApi.send(chatId, text);
+    const images = await attachmentData();
+    const { userMessage, assistantMessage } = await chatApi.send(chatId, text, images);
+    clearAttachments();
     if (chatId !== currentChatId) return; // пока отправляли, переключились — ответ увидим, вернувшись
     input.value = '';
     messagesEl.append(renderMessage(userMessage), renderMessage(assistantMessage));
@@ -484,6 +487,7 @@ async function send() {
     scrollToBottom();
   } catch (err) {
     console.error(err);
+    showAttachError(err);
   }
 }
 

@@ -8,7 +8,7 @@ import { loadConfig } from '../config.js';
 import { ChatService, restorable, uiSettings } from '../gui/main/chat.js';
 import { Store } from '../gui/main/db.js';
 import { fakeDocker } from './helpers/fake-docker.js';
-import { delta, startMockLlm } from './helpers/mock-llm.js';
+import { completion, delta, startMockLlm } from './helpers/mock-llm.js';
 import { tmpDir } from './helpers/tmp.js';
 
 /** @type {Awaited<ReturnType<typeof startMockLlm>>} */
@@ -57,7 +57,14 @@ function setup(t, { db = null, sandboxDir = null } = {}) {
         ...config, llm: name,
         base_url: llm.url, model: 'mock', proxy: null, api_key: null, stream: true, options: {}, headers: {},
     });
-    const chat = new ChatService(store, emit, { load, apply, root });
+    // картинки: «пересборка» без Electron — PNG как есть, размер 2×1
+    const codec = {
+        normalize(data, name) {
+            if (data[0] !== 0x89) throw new Error(`«${name}»: можно только PNG или JPEG`);
+            return { name, width: 2, height: 1, data };
+        },
+    };
+    const chat = new ChatService(store, emit, { load, apply, root, codec });
     const done = (id) => new Promise((resolve) => {
         if (events.some(([c, p]) => c === 'chat:done' && p.messageId === id)) resolve(undefined);
         else waiters.set(id, () => resolve(undefined));
@@ -328,7 +335,7 @@ test('свойства: наследование при создании (про
     await assert.rejects(chat.saveSettings('chat', inProject.id, { ...v, prompts: { nope: 'x' } }), /Нет части промпта «nope»/);
     assert.deepEqual(v.prompts, s.defaults.prompts, 'по умолчанию — встроенные тексты всех частей');
     assert.deepEqual(s.options.prompts.map((x) => x.key),
-        ['memory_header', 'memory_footer', 'tools', 'context', 'archive', 'docs', 'memory', 'sandbox', 'pandoc', 'summarize']);
+        ['memory_header', 'memory_footer', 'tools', 'context', 'archive', 'docs', 'memory', 'sandbox', 'pandoc', 'summarize', 'vision']);
     const r = await chat.saveSettings('chat', inProject.id, { ...v, reasoning: 'none' });
     assert.deepEqual([r.values.reasoning, r.own.includes('reasoning')], ['none', true]);
     assert.equal((await chat.saveSettings('chat', inProject.id, { ...r.values, reasoning: null })).values.reasoning, null, 'null — как у модели');
@@ -463,4 +470,75 @@ test('restorable: только пары вопрос → непустой отв
         m(9, 'user', 'e'), m(10, 'assistant', '', 'streaming'),
     ];
     assert.deepEqual(restorable(rows, [9, 10]).map((x) => x.content), ['a', 'A', 'c', 'частично']);
+});
+
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+
+test('картинки: распознавание до ответа, в вопрос — картинка и отметка, дальше в истории — только отметка', async (t) => {
+    const { chat, store, events, done } = setup(t);
+    const from = llm.requests.length;
+    llm.push({ json: completion('На картинке кот.') }, answer('Это кот.'));
+    const { userMessage, assistantMessage } = chat.send(0, 'Что тут?', [{ name: 'a.png', data: PNG }]);
+    assert.deepEqual(userMessage.images.map((i) => [i.name, i.width, i.height, i.status]), [['a.png', 2, 1, 'pending']]);
+    await done(assistantMessage.id);
+
+    const [vision, ask] = chatRequests(from);
+    assert.equal(vision.stream, false);
+    assert.match(vision.messages[0].content, /^Ты распознаёшь картинку/);
+    assert.equal(vision.messages[1].content[1].image_url.url, 'data:image/png;base64,' + Buffer.from(PNG).toString('base64'));
+    const q = ask.messages.at(-1);
+    assert.equal(q.content[0].text, 'Что тут?\n\n[Картинка #1 «a.png», 2×1 — распознано:\nНа картинке кот.\n]');
+    assert.equal(q.content[1].type, 'image_url', 'модель чата понимает картинки — получает и саму картинку');
+
+    const img = store.getImage(1);
+    assert.deepEqual([img?.status, img?.description, img?.message_id], ['done', 'На картинке кот.', userMessage.id]);
+    assert.deepEqual(events.filter(([c]) => c === 'chat:image').map(([, p]) => p.image.status), ['done']);
+    const step = store.getMessage(assistantMessage.id)?.steps[0];
+    assert.deepEqual([step.label, step.brief, step.status, step.summary], ['Распознавание картинки', '"a.png"', 'ok', '16 симв.']);
+    assert.deepEqual(chat.history(0).messages[0].images.map((i) => i.description), ['На картинке кот.']);
+    assert.deepEqual([...chat.image(1)], [...PNG]);
+
+    // следующий ход: картинки нет, в истории — текст с отметкой
+    const from2 = llm.requests.length;
+    llm.push(answer('ок'));
+    await done(chat.send(0, 'А цвет?').assistantMessage.id);
+    const [next] = chatRequests(from2);
+    assert.equal(next.messages[1].content, 'Что тут?\n\n[Картинка #1 «a.png», 2×1 — распознано:\nНа картинке кот.\n]');
+    assert.ok(next.messages.every((m) => typeof m.content === 'string'));
+
+    // после перезапуска (новый сеанс из БД) — та же отметка
+    assert.equal(restorable(chat.history(0).messages, [])[0].content, next.messages[1].content);
+});
+
+test('картинки: модель не понимает картинки — без распознавания и без картинки; битый файл — сообщение не уходит', async (t) => {
+    const { chat, store, done } = setup(t);
+    const c = chat.createChat();
+    const v = chat.settings('chat', c.id).values;
+    await assert.rejects(chat.saveSettings('chat', c.id, { ...v, vision_model: 'ollama' }), /не понимает картинки/);
+    await chat.saveSettings('chat', c.id, { ...v, model: 'ollama' });
+    const from = llm.requests.length;
+    llm.push(answer('без картинки'));
+    const { assistantMessage } = chat.send(c.id, '', [{ name: 'b.png', data: PNG }]);
+    await done(assistantMessage.id);
+    const [ask] = chatRequests(from);
+    assert.equal(chatRequests(from).length, 1, 'запроса распознавания нет');
+    assert.match(ask.messages.at(-1).content, /^\[Картинка #1 «b\.png», 2×1 — не распознана: модель «ollama» не понимает картинки/);
+    assert.equal(store.getImage(1)?.status, 'skipped');
+    assert.equal(store.getChat(c.id)?.title, 'b.png', 'без текста — название по картинке');
+
+    const before = store.listMessages(c.id).length;
+    assert.throws(() => chat.send(c.id, 'x', [{ name: 'evil.png', data: new Uint8Array([1, 2, 3]) }]), /можно только PNG или JPEG/);
+    assert.throws(() => chat.send(c.id, 'x', Array.from({ length: 9 }, () => ({ name: 'a.png', data: PNG }))), /Не больше 8/);
+    assert.equal(store.listMessages(c.id).length, before);
+});
+
+test('картинки: распознавание не удалось — отметка «не распознана», ответ идёт', async (t) => {
+    const { chat, store, done } = setup(t);
+    llm.push({ status: 500, json: { error: { message: 'no vision' } } }, answer('всё равно отвечаю'));
+    const { assistantMessage } = chat.send(0, 'см.', [{ name: 'c.png', data: PNG }]);
+    await done(assistantMessage.id);
+    const m = store.getMessage(assistantMessage.id);
+    assert.equal(m?.status, 'done');
+    assert.equal(m?.steps[0].status, 'error');
+    assert.equal(store.getImage(1)?.status, 'error');
 });

@@ -11,6 +11,12 @@
 
 ## 2026-12-04
 
+- **Перенос на Node.js, шаг 5 (step24).** `pandoc_convert` (`lib/tools/pandoc-tools.js`) 1:1 с PHP — одноразовый
+  контейнер или pandoc хоста — и `node cli/locai.js pandoc check`. Тесты на подставных pandoc и docker, сверка с
+  PHP: ответы, аргументы pandoc и `docker run`, `check()`, файлы проекта совпадают. `max_containers` поднят до 2
+  (модель держит свою песочницу, вторая — для ручной работы). Проверено: `npm run check` (tsc + 127 тестов),
+  `make offline`. Подробно: `doc/step24-node-pandoc.md`.
+
 - **Перенос на Node.js, шаг 4 (step23).** `lib/sandbox/` — песочница 1:1 с PHP (`SandboxManager`,
   `ProjectExporter`), инструменты `sandbox_*`, команда `sandbox`; песочницы сеанса останавливаются при выходе.
   Тесты — на подставном docker (Docker-демон не нужен), сверка с PHP: ответы и вызовы docker совпадают.

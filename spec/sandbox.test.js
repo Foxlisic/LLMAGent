@@ -95,7 +95,7 @@ test('Docker недоступен: понятная ошибка; list при с
 
 test('запуск: сборка образа, если его нет; лимит контейнеров; сбой compose up — откат', async (t) => {
     const d = fakeDocker(t, { FAKE_DOCKER_NO_IMAGE: '1' });
-    const m = managerWith(t);
+    const m = managerWith(t, {}, { max_containers: 1 });
     const proj = project(t);
     const log = [];
     const info = await m.start({ owner: 0 }, proj, (s) => log.push(s));

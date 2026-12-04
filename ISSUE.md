@@ -22,7 +22,7 @@
       консольный диалог через агента; сверка с PHP (`spec/agent-parity.test.js`).
 - [x] 4. `lib/sandbox/`: `SandboxManager`, `ProjectExporter`, инструменты `sandbox_*`, команда `sandbox`;
       сверка с PHP на подставном docker (`spec/sandbox-parity.test.js`).
-- [ ] 5. pandoc: `pandoc_convert`, `pandoc check`.
+- [x] 5. pandoc: `pandoc_convert`, `pandoc check`; сверка с PHP на подставных pandoc и docker (`spec/pandoc-parity.test.js`).
 - [ ] 6. Тесты агента (`tests.json`, команда `test`); профиль `node` в песочнице (Node в образе) — чтобы модель
       гоняла `npm run check` в песочнице.
 - [ ] 7. Сверка с PHP (тесты агента на модели в обеих версиях), README/MEMORY/INTERNALS под Node, удаление PHP.

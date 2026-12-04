@@ -1,5 +1,5 @@
 {
-    "max_containers": 1,
+    "max_containers": 2,
     "name_prefix": "locai-sb",
     "default_profile": "php",
     "profiles": {

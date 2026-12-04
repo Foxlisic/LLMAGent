@@ -5,6 +5,7 @@
 //   node cli/locai.js config           настройки (storage/config.json): значения, откуда взяты, пояснения
 //   node cli/locai.js tools ...        инструменты: list | add | edit NAME | remove NAME | enable NAME | disable NAME
 //   node cli/locai.js sandbox ...      песочницы в Docker (build | start | exec | put | export | list | stop | cleanup)
+//   node cli/locai.js pandoc check     готов ли pandoc_convert (docker/образ или pandoc хоста, движок, стили)
 //   node cli/locai.js --models         список моделей на сервере выбранной модели
 //   node cli/locai.js "вопрос"         один вопрос, ответ потоком
 //   node cli/locai.js                  диалог (/help — справка, /reset — очистить историю, /exit — выход)
@@ -16,7 +17,7 @@
 //   --no-sandbox                       без песочницы (инструменты sandbox_* не предлагаются)
 //   --no-think                         не показывать размышления модели
 //
-// Перенос с PHP идёт по шагам: pandoc и тесты агента пока только в php bin/chat.php.
+// Перенос с PHP идёт по шагам: тесты агента пока только в php bin/chat.php.
 // Песочницы сеанса останавливаются при любом выходе: /exit, конец ввода, ошибка, Ctrl+C, SIGTERM/SIGHUP.
 import readline from 'node:readline';
 import fs from 'node:fs';
@@ -26,12 +27,14 @@ import { Client, LlmError, ModelRegistry, mask } from '../lib/llm/index.js';
 import { SandboxError, SandboxManager } from '../lib/sandbox/index.js';
 import { len } from '../lib/support/text.js';
 import { DocTools, MemoryTools, ToolRegistry, ToolRunner } from '../lib/tools/index.js';
+import { PandocTools } from '../lib/tools/pandoc-tools.js';
 import { SandboxTools } from '../lib/tools/sandbox-tools.js';
 import { formatStats, parseArgs, thinkingPrinter } from './output.js';
+import { PandocCommand } from './pandoc-command.js';
 import { SandboxCommand } from './sandbox-command.js';
 import { ToolsCommand } from './tools-command.js';
 
-const PHP_ONLY = ['test', 'pandoc'];
+const PHP_ONLY = ['test'];
 
 /** @type {Array<() => Promise<void>>} что сделать перед выходом (остановить песочницы сеанса) */
 const onExit = [];
@@ -67,7 +70,10 @@ const USAGE = `
   node cli/locai.js sandbox list | stop ID|all | cleanup
   node cli/locai.js --no-sandbox "вопрос"            без инструментов sandbox_*
 
-pandoc и тесты агента — пока php bin/chat.php (перенос идёт по шагам).
+Документы:
+  node cli/locai.js pandoc check                     готов ли pandoc_convert (.md → pdf/html)
+
+Тесты агента на модели — пока php bin/chat.php test (перенос идёт по шагам).
 Подробнее — в README.md`;
 
 async function main() {
@@ -89,6 +95,10 @@ async function main() {
     if (args[0] === 'sandbox') {
         const manager = new SandboxManager(config.docker_file, ROOT, config.sandbox_dir);
         return new SandboxCommand(manager, flags, config.tools_root).run(args.slice(1));
+    }
+    if (args[0] === 'pandoc') {
+        const pandocRoot = typeof flags.root === 'string' ? flags.root : config.tools_root;
+        return new PandocCommand(new PandocTools(pandocRoot, pandocOptions(config))).run(args.slice(1));
     }
     const registry = new ToolRegistry(config.tools_file, config.allowed_commands);
     if (args[0] === 'tools') {
@@ -135,6 +145,10 @@ async function main() {
         runner = new ToolRunner(registry, root, config.tool_timeout);
         new DocTools(runner.root()).register(runner);
         new MemoryTools(runner.root(), config.memory_edit_files, config.memory_file, config.memory_max_bytes).register(runner);
+
+        // Конвертация документов: одноразовый контейнер (или pandoc хоста); без образа инструмент не предлагается.
+        // От --no-sandbox не зависит: это не песочница модели.
+        await new PandocTools(runner.root(), pandocOptions(config)).register(runner);
 
         if (!flags['no-sandbox'] && fs.existsSync(config.docker_file)) {
             const sandbox = new SandboxTools(
@@ -280,6 +294,19 @@ function llmCommand(models, args) {
  * Перед выходом — остановить песочницы сеанса (один раз, даже если сигналы приходят повторно).
  * @param {number} code
  */
+/**
+ * Секция pandoc настроек + образ и лимиты песочницы (docker.json) для режима docker.
+ * @param {Record<string, any>} config
+ */
+function pandocOptions(config) {
+    const opts = { ...(config.pandoc ?? {}) };
+    if ((opts.mode ?? 'docker') !== 'host' && opts.docker?.image === undefined) {
+        const sandbox = new SandboxManager(config.docker_file, ROOT, config.sandbox_dir);
+        opts.docker = { ...(opts.docker ?? {}), ...PandocTools.sandboxOptions(sandbox) };
+    }
+    return opts;
+}
+
 let exiting = false;
 async function finish(code) {
     if (exiting) {

@@ -81,9 +81,12 @@ node cli/locai.js --root=DIR --no-memory "вопрос"   # флаги как у
 - шаг 4 — `lib/sandbox/`: песочница в Docker (запуск, команды, запись файлов, перенос в проект без удалений),
   инструменты `sandbox_*` в диалоге (`--no-sandbox` — без них; песочницы сеанса останавливаются при выходе),
   команда `node cli/locai.js sandbox build|start|exec|put|export|list|stop|cleanup` — как в PHP. Сверка с
-  PHP на подставном docker: ответы инструментов и вызовы docker совпадают (`spec/sandbox-parity.test.js`).
+  PHP на подставном docker: ответы инструментов и вызовы docker совпадают (`spec/sandbox-parity.test.js`);
+- шаг 5 — `pandoc_convert` (`lib/tools/pandoc-tools.js`: одноразовый контейнер или pandoc хоста, те же правила)
+  и `node cli/locai.js pandoc check`. Сверка с PHP на подставных pandoc и docker: ответы, аргументы pandoc и
+  `docker run`, `check()` и файлы проекта совпадают (`spec/pandoc-parity.test.js`).
 
-Пока только `php bin/chat.php`: `pandoc`, `test`.
+Пока только `php bin/chat.php`: `test` (тесты агента на модели).
 
 Отличия от PHP: пароль прокси нигде не показывается (`user:***`), `stream()`/`chat()` принимают
 `{signal}` для отмены.
@@ -220,6 +223,7 @@ php bin/chat.php tools disable NAME  # отключить: остаётся в t
 ```bash
 make sandbox-build              # один раз: образ с pandoc (нужен интернет)
 php bin/chat.php pandoc check   # режим, docker, версии pandoc и PDF-движка в образе, стили, форматы
+node cli/locai.js pandoc check  # то же в Node-версии (настройки pandoc_* в storage/config.json)
 ```
 
 Изоляция контейнера: сеть `none`, корень ФС только на чтение (`/tmp` — tmpfs), `--cap-drop ALL`,
@@ -392,7 +396,7 @@ php bin/chat.php sandbox cleanup                     # удалить осиро
   заметит сразу при старте, а не при запуске песочницы (иначе описание `sandbox_start` обещало бы сеть,
   которой нет);
 - `exec_timeout` — секунд на команду; `workspace` — куда копируется проект; `copy_exclude` — что не копировать;
-- `max_containers` — сколько песочниц одновременно (1).
+- `max_containers` — сколько песочниц одновременно (2).
 
 `docker-compose.yml` собирает агент (файлы — в `storage/sandboxes/ID/`), модель его не пишет. Всегда:
 пользователь `sandbox` (не root), `cap_drop: ALL`, `no-new-privileges`, проект подключён только для чтения

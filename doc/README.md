@@ -17,6 +17,7 @@
 | 21 | [step21-fix-locale-test.md](step21-fix-locale-test.md) | Тест инструментов не зависит от языка системы |
 | 22 | [step22-node-agent.md](step22-node-agent.md) | Итерация 3: агент — цикл с инструментами, контекст, память, `doc_*`, `memory_update` |
 | 23 | [step23-node-sandbox.md](step23-node-sandbox.md) | Итерация 4: песочница — `SandboxManager`, перенос в проект, `sandbox_*`, команда `sandbox` |
+| 24 | [step24-node-pandoc.md](step24-node-pandoc.md) | Итерация 5: `pandoc_convert`, `pandoc check`; `max_containers` 2 |
 
 ## Шаблон
 

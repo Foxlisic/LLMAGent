@@ -32,7 +32,7 @@ when you change the corresponding part. Values here may lag behind the code — 
 
 ## Sandbox
 
-- Limits (`docker.json`, profile `php`): `max_containers` 1 · 512m no swap / 1 cpu / 128 pids · `exec_timeout` 30,
+- Limits (`docker.json`, profile `php`): `max_containers` 2 · 512m no swap / 1 cpu / 128 pids · `exec_timeout` 30,
   `exec_timeout_max` 120 · `put_max_bytes` 1 MiB · `export_max_files` 300, `export_max_bytes` 10 MiB ·
   `network` `none`, `network_allowed` `none`, `bridge`.
 - `SandboxManager`: `LABEL` `locai.sandbox`, `PROJECT_MOUNT` `/project` (ro), id `^[a-f0-9]{6}$`, container
@@ -127,3 +127,11 @@ Rules for porting PHP → Node (plan: `ISSUE.md` § Перенос на Node.js)
   containing `php|node|electron`, so either version's `cleanup()` keeps the other's live sandboxes.
   `cli/locai.js` stops session sandboxes on exit, errors, SIGTERM/SIGHUP (`onExit`); GUI calls
   `SandboxTools.shutdown()`.
+- `PandocTools` (`lib/tools/pandoc-tools.js`): `register()`, `available()`, `check()` are async (the docker
+  image check runs `docker image inspect`), so the CLI `await`s registration before the agent starts. Model texts
+  are byte-identical to PHP, including mentions of `php bin/chat.php` and `config.php` — rewrite them for Node
+  when PHP is removed (iteration 7), together with the PHP parity tests. `spec/fixtures/fake-pandoc.js`
+  (`helpers/fake-pandoc.js`) stands for pandoc/weasyprint: logs argv, writes `to/css/input` into `--output`,
+  `FAKE_PANDOC_FAIL=1|124|empty`. Fake docker runs `docker run` on the host with mount targets remapped and
+  image programs taken from `FAKE_DOCKER_IMAGE_PATH`. The outer `docker run` timeout (+30 s) → `docker rm -f` path
+  is not covered by tests (too slow).

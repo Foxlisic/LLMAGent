@@ -7,6 +7,9 @@
 //
 // Поддержано ровно то, что вызывает SandboxManager: version, image inspect, build, compose up/down,
 // ps -aq --filter label=…, inspect, rm -f, exec [-i] [-w DIR] CONTAINER cmd…
+// И то, что вызывает PandocTools: --version, run --rm … --mount … --workdir DIR IMAGE [timeout -k N T] cmd… —
+// команда выполняется на хосте с путями контейнера, заменёнными на смонтированные папки; программы «образа»
+// ищутся сначала в FAKE_DOCKER_IMAGE_PATH (там подставной pandoc).
 // FAKE_DOCKER_DOWN=1 — «демон не отвечает»; FAKE_DOCKER_NO_IMAGE=1 — образа нет (build его «создаёт»).
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -32,7 +35,35 @@ if (process.env.FAKE_DOCKER_DOWN === '1') {
 }
 
 const [cmd, ...rest] = args;
-if (cmd === 'version') {
+if (cmd === '--version') {
+    process.stdout.write('Docker version 99.0\n');
+} else if (cmd === 'run') {
+    /** @type {[string, string][]} цель в контейнере → папка хоста */
+    const mounts = [];
+    for (let i = 0; i < rest.length; i++) {
+        if (rest[i] === '--mount') {
+            const o = Object.fromEntries(rest[i + 1].split(',').map((kv) => [kv.split('=')[0], kv.split('=').slice(1).join('=')]));
+            mounts.push([o.target, o.source]);
+        }
+    }
+    mounts.sort((a, b) => b[0].length - a[0].length);
+    const w = rest.indexOf('--workdir');
+    let command = rest.slice(w + 3);
+    if (command[0] === 'timeout') command = command.slice(4);
+    const host = (s) => {
+        for (const [target, source] of mounts) {
+            const m = new RegExp(`(^|=)${target.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}(?=/|$)`).exec(s);
+            if (m) return s.slice(0, m.index + m[1].length) + source + s.slice(m.index + m[0].length);
+        }
+        return s;
+    };
+    const env = { ...process.env, PATH: `${process.env.FAKE_DOCKER_IMAGE_PATH ?? ''}:${process.env.PATH}` };
+    const r = spawnSync(command[0], command.slice(1).map(host), { cwd: host(rest[w + 1]), env });
+    if (r.error) fail(`docker: exec: "${command[0]}": executable file not found in $PATH`, 127);
+    process.stdout.write(r.stdout ?? '');
+    process.stderr.write(r.stderr ?? '');
+    process.exit(r.status ?? 137);
+} else if (cmd === 'version') {
     process.stdout.write('27.0.0\n');
 } else if (cmd === 'image' && rest[0] === 'inspect') {
     if (process.env.FAKE_DOCKER_NO_IMAGE === '1' && !state.images.includes(rest[1])) fail(`Error: No such image: ${rest[1]}`);

@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self'">
+  <title>Electron Template</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Набор иконок. Использование: <svg class="icon"><use href="#i-имя"/></svg> -->
+  <svg class="sprite" aria-hidden="true">
+    <symbol id="i-logo" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M5 5l14 14M19 5 5 19"/></symbol>
+    <symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6"/></symbol>
+    <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5Z"/><path d="m3 13 9 5 9-5"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol>
+    <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+    <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14M5 12l7 7 7-7"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor"/></symbol>
+    <symbol id="i-wave" viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></symbol>
+  </svg>
+
+  <!-- ===== Панель заголовка (без изменений) ===== -->
+  <header class="titlebar">
+    <span class="titlebar-title" id="titlebar-title"></span>
+
+    <div class="titlebar-buttons">
+      <button class="tb-btn" id="btn-minimize" title="Свернуть" aria-label="Свернуть">
+        <svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg>
+      </button>
+
+      <button class="tb-btn" id="btn-maximize" title="Развернуть" aria-label="Развернуть">
+        <svg class="icon-maximize" viewBox="0 0 10 10">
+          <rect x="0.5" y="0.5" width="9" height="9"/>
+        </svg>
+        <svg class="icon-restore" viewBox="0 0 10 10">
+          <rect x="0.5" y="2.5" width="7" height="7"/>
+          <path d="M2.5 2.5V0.5h7v7h-2"/>
+        </svg>
+      </button>
+
+      <button class="tb-btn tb-close" id="btn-close" title="Закрыть" aria-label="Закрыть">
+        <svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="content">
+    <!-- ===== Боковая панель ===== -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <div class="logo">
+          <svg class="icon logo-icon"><use href="#i-logo"/></svg>
+          <span class="logo-text">Название</span>
+        </div>
+        <div class="sidebar-header-buttons">
+          <button class="icon-btn" id="btn-sidebar" title="Свернуть панель"
+                  aria-label="Свернуть панель" aria-expanded="true">
+            <svg class="icon"><use href="#i-sidebar"/></svg>
+          </button>
+          <button class="icon-btn header-extra" title="Действие" aria-label="Действие">
+            <svg class="icon"><use href="#i-edit"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="sidebar-scroll">
+        <nav class="sidebar-nav">
+          <button class="nav-item" title="Создать">
+            <svg class="icon"><use href="#i-plus"/></svg><span class="label">Создать</span>
+          </button>
+          <button class="nav-item" title="Поиск">
+            <svg class="icon"><use href="#i-search"/></svg><span class="label">Поиск</span>
+          </button>
+          <button class="nav-item" title="Проекты">
+            <svg class="icon"><use href="#i-folder"/></svg><span class="label">Проекты</span>
+          </button>
+          <button class="nav-item" title="Встречи">
+            <svg class="icon"><use href="#i-users"/></svg><span class="label">Встречи</span>
+            <span class="badge">Бета</span>
+          </button>
+          <button class="nav-item" title="Артефакты">
+            <svg class="icon"><use href="#i-layers"/></svg><span class="label">Артефакты</span>
+          </button>
+          <button class="nav-item" title="Запланированные задачи">
+            <svg class="icon"><use href="#i-clock"/></svg><span class="label">Запланированные задачи</span>
+          </button>
+          <button class="nav-item" title="Персонализация">
+            <svg class="icon"><use href="#i-sliders"/></svg><span class="label">Персонализация</span>
+          </button>
+        </nav>
+
+        <!-- Раздел «Закреплённые»: класс collapsed на .collapsible скрывает .collapsible-body -->
+        <section class="sidebar-pinned collapsible">
+          <button class="section-toggle" data-toggle aria-expanded="true">
+            <span>Закреплённые</span>
+            <svg class="icon icon-sm chevron"><use href="#i-chevron"/></svg>
+          </button>
+
+          <div class="collapsible-body">
+            <div class="tree-group collapsible">
+              <button class="tree-item tree-project" data-toggle aria-expanded="true">
+                <svg class="icon icon-sm chevron"><use href="#i-chevron"/></svg>
+                <svg class="icon"><use href="#i-folder"/></svg>
+                <span class="label truncate">Проект 1</span>
+              </button>
+              <ul class="tree-children collapsible-body">
+                <li><button class="tree-item tree-chat"><span class="dot"></span><span class="truncate">Чат 1.1</span></button></li>
+                <li><button class="tree-item tree-chat"><span class="dot"></span><span class="truncate">Чат 1.2 с очень длинным названием, которое не помещается в строку</span></button></li>
+              </ul>
+            </div>
+
+            <div class="tree-group collapsible">
+              <button class="tree-item tree-project" data-toggle aria-expanded="true">
+                <svg class="icon icon-sm chevron"><use href="#i-chevron"/></svg>
+                <svg class="icon"><use href="#i-folder"/></svg>
+                <span class="label truncate">Проект 2</span>
+              </button>
+              <ul class="tree-children collapsible-body">
+                <li>
+                  <button class="tree-item tree-chat active">
+                    <span class="dot"></span><span class="truncate">Чат 2.1</span>
+                    <span class="item-more"><svg class="icon icon-sm"><use href="#i-dots"/></svg></span>
+                  </button>
+                </li>
+                <li><button class="tree-item tree-chat"><span class="dot"></span><span class="truncate">Чат 2.2</span></button></li>
+                <li><button class="tree-item tree-chat"><span class="dot"></span><span class="truncate">Чат 2.3 с длинным названием для проверки обрезки</span></button></li>
+              </ul>
+            </div>
+
+            <div class="tree-group collapsible collapsed">
+              <button class="tree-item tree-project" data-toggle aria-expanded="false">
+                <svg class="icon icon-sm chevron"><use href="#i-chevron"/></svg>
+                <svg class="icon"><use href="#i-folder"/></svg>
+                <span class="label truncate">Проект 3</span>
+              </button>
+              <ul class="tree-children collapsible-body">
+                <li><button class="tree-item tree-chat"><span class="dot"></span><span class="truncate">Чат 3.1</span></button></li>
+              </ul>
+            </div>
+
+            <div class="tree-group collapsible">
+              <button class="tree-item tree-project" data-toggle aria-expanded="true">
+                <svg class="icon icon-sm chevron"><use href="#i-chevron"/></svg>
+                <svg class="icon"><use href="#i-folder"/></svg>
+                <span class="label truncate">Проект 4</span>
+              </button>
+              <ul class="tree-children collapsible-body">
+                <li><button class="tree-item tree-chat"><span class="dot"></span><span class="truncate">Чат 4.1</span></button></li>
+              </ul>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="sidebar-footer">
+        <button class="profile" title="Профиль">
+          <span class="avatar">П</span>
+          <span class="profile-meta">
+            <span class="profile-name truncate">Имя пользователя</span>
+            <span class="profile-plan">Версия <span id="version">…</span></span>
+          </span>
+          <svg class="icon icon-sm profile-chevron"><use href="#i-chevron"/></svg>
+        </button>
+        <button class="icon-btn header-extra" title="Загрузки" aria-label="Загрузки">
+          <svg class="icon"><use href="#i-download"/></svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- ===== Основная область ===== -->
+    <section class="chat">
+      <div class="chat-header">
+        <nav class="breadcrumbs">
+          <span class="crumb">Проект 2</span>
+          <span class="crumb">/</span>
+          <button class="crumb-current">
+            <span class="truncate">Чат 2.1</span>
+            <svg class="icon icon-sm"><use href="#i-chevron"/></svg>
+          </button>
+        </nav>
+      </div>
+
+      <div class="chat-scroll" id="chat-scroll">
+        <div class="messages" id="messages"></div>
+      </div>
+
+      <div class="composer-area">
+        <button class="scroll-down" title="Прокрутить вниз" aria-label="Прокрутить вниз">
+          <svg class="icon"><use href="#i-arrow-down"/></svg>
+        </button>
+
+        <div class="notice">
+          <span>Пример уведомления. Здесь будет служебное сообщение.</span>
+          <button class="notice-btn">Подробнее</button>
+        </div>
+
+        <div class="composer">
+          <textarea id="composer-input" rows="2" placeholder="Напишите сообщение…"></textarea>
+          <div class="composer-row">
+            <button class="icon-btn" title="Добавить" aria-label="Добавить">
+              <svg class="icon"><use href="#i-plus"/></svg>
+            </button>
+            <div class="composer-actions">
+              <button class="icon-btn" title="Микрофон" aria-label="Микрофон">
+                <svg class="icon"><use href="#i-mic"/></svg>
+              </button>
+              <button class="send-btn" id="btn-send" title="Отправить" aria-label="Отправить">
+                <svg class="icon icon-send"><use href="#i-arrow-up"/></svg>
+                <svg class="icon icon-stop"><use href="#i-stop"/></svg>
+              </button>
+              <button class="icon-btn" title="Голос" aria-label="Голос">
+                <svg class="icon"><use href="#i-wave"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="footnote">
+          <span>Текст-заглушка с предупреждением.</span>
+          <button class="model-btn">
+            Модель <svg class="icon icon-sm"><use href="#i-chevron"/></svg>
+          </button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="vendor/marked.umd.js"></script>
+  <script src="vendor/purify.min.js"></script>
+  <script src="markdown.js"></script>
+  <script src="renderer.js"></script>
+</body>
+</html>

@@ -79,6 +79,23 @@ Docker run: `--rm --network none --read-only --tmpfs /tmp --cap-drop ALL no-new-
 is not offered. `register()`, `available()`, `check()` are async (`docker image inspect`) — the CLI awaits
 registration before the agent starts.
 
+## GUI (Electron)
+
+- `gui/main/main.js` — ES module (package `"type": "module"`, `"main"`); `userData` forced to
+  `appData/StrataChat` (history of the former StrataChat kept); `will-quit` → `ChatService.shutdown()` (abort, wait
+  for saves, stop sandboxes) → `store.close()` → `app.exit(0)`. Preload must be CommonJS (`preload.cjs`, sandboxed).
+- `gui/main/chat.js` — `ChatService` without Electron imports (tested in `spec/gui-chat.test.js` with a real
+  `node:sqlite` Store): one `Session` per chat, created on the first question; `restorable()` rebuilds the agent
+  history from DB pairs user → non-empty, non-error answer (new messages excluded). Agent steps via the session
+  `log` → `[kind] text` lines in `reasoning`; answer text after a tool step starts on a new paragraph.
+  `active` is cleared **before** `chat:done` (the window may send the next question right away), and the job's
+  `.finally` deletes only its own controller.
+- `gui/renderer/` = StrataChat as is (do not change its look without a request); vendor libs are copied by
+  `postinstall` (`gui/scripts/vendor.js`, `gui/renderer/vendor/` is gitignored). Sandbox image sets
+  `ELECTRON_SKIP_BINARY_DOWNLOAD=1` so `npm ci` there does not fetch Electron.
+- Manual end-to-end check (not in `npm test`): Playwright `_electron` + `xvfb-run`, mock LLM via `LOCAI_BASE_URL`,
+  isolated `XDG_CONFIG_HOME`, `LOCAI_TOOLS_ROOT`.
+
 ## Verify edits (full list)
 
 ```bash

@@ -4,6 +4,7 @@
     "description": "LocAI: локальные ИИ-агенты на Node.js — общее ядро для CLI и GUI (Electron)",
     "private": true,
     "type": "module",
+    "main": "gui/main/main.js",
     "engines": {
         "node": ">=22"
     },
@@ -18,13 +19,18 @@
         "test": "node --test \"spec/**/*.test.js\"",
         "typecheck": "tsc -p jsconfig.json",
         "check": "npm run typecheck && npm test",
-        "chat": "node cli/locai.js"
+        "chat": "node cli/locai.js",
+        "gui": "electron . --no-sandbox",
+        "postinstall": "node gui/scripts/vendor.js"
     },
     "dependencies": {
+        "dompurify": "^3.5.1",
+        "marked": "^18.4.0",
         "socks-proxy-agent": "^10.1.0"
     },
     "devDependencies": {
         "@types/node": "^22.20.7",
+        "electron": "^45.6.1",
         "typescript": "^5.9.3"
     }
 }

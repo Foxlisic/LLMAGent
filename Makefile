@@ -38,6 +38,11 @@ DIALOG_FLAGS :=$(strip \
 	$(if $(MODEL),--model=$(MODEL)) \
 	$(if $(ROOT),--root=$(ROOT)))
 
+# --- окно (GUI, Electron) -------------------------------------------------------
+.PHONY: gui
+gui: ## окно LocAI (Electron; бывший StrataChat): агент с инструментами, история чата в ~/.config/StrataChat
+	npm run gui
+
 # --- диалог ---------------------------------------------------------------------
 chat: ## диалог: make [chat] [Q="вопрос"] [MODEL=имя] [ROOT=/путь]
 	$(CHAT) $(DIALOG_FLAGS) $(if $(Q),"$(Q)")

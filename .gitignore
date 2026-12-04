@@ -3,3 +3,4 @@ storage/sandboxes/
 storage/test-results/
 REVISION
 node_modules/
+gui/renderer/vendor/

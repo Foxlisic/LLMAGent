@@ -22,16 +22,13 @@
 //
 // Песочницы сеанса останавливаются при любом выходе: /exit, конец ввода, ошибка, Ctrl+C, SIGTERM/SIGHUP.
 import readline from 'node:readline';
-import fs from 'node:fs';
 import { ROOT, SETTINGS, SETTINGS_FILE, loadConfig, resolveSettings } from '../config.js';
-import { ChatAgent, ProjectMemory } from '../lib/agent/index.js';
 import { Client, LlmError, ModelRegistry, REASONING_LEVELS, checkReasoning, mask } from '../lib/llm/index.js';
 import { SandboxError, SandboxManager } from '../lib/sandbox/index.js';
-import { len } from '../lib/support/text.js';
-import { DocTools, MemoryTools, ToolRegistry, ToolRunner } from '../lib/tools/index.js';
+import { ToolRegistry } from '../lib/tools/index.js';
+import { createSession, memoryStatus, pandocOptions } from '../lib/app/session.js';
 import { TestRunner } from '../lib/testing/index.js';
 import { PandocTools } from '../lib/tools/pandoc-tools.js';
-import { SandboxTools } from '../lib/tools/sandbox-tools.js';
 import { formatStats, parseArgs, thinkingPrinter } from './output.js';
 import { PandocCommand } from './pandoc-command.js';
 import { SandboxCommand } from './sandbox-command.js';
@@ -100,7 +97,7 @@ async function main() {
     }
     if (args[0] === 'pandoc') {
         const pandocRoot = typeof flags.root === 'string' ? flags.root : config.tools_root;
-        return new PandocCommand(new PandocTools(pandocRoot, pandocOptions(config))).run(args.slice(1));
+        return new PandocCommand(new PandocTools(pandocRoot, pandocOptions(config, ROOT))).run(args.slice(1));
     }
     const registry = new ToolRegistry(config.tools_file, config.allowed_commands);
     if (args[0] === 'tools') {
@@ -136,63 +133,22 @@ async function main() {
         return 0;
     }
 
-    // Память проекта: MEMORY.md в корне дописываем к системному промпту — контекст не теряется после перезапуска
-    const root = typeof flags.root === 'string' ? flags.root : config.tools_root;
-    const memory = flags['no-memory'] ? null : ProjectMemory.load(root, config.memory_file, config.memory_max_bytes);
-    const reportMemory = () => {
-        if (memory !== null) {
-            out.write(dim('[memory] Память проекта загружена: ') + memory.describe() + '\n');
-        } else if (flags['no-memory']) {
-            out.write(dim('[memory] Память проекта отключена (--no-memory)') + '\n');
-        } else {
-            out.write(dim(`[memory] Память проекта не найдена: ${config.memory_file} в корне ${root}`) + '\n');
-        }
-    };
-
+    // Сеанс агента (общий с GUI): память проекта, инструменты, pandoc, песочница — lib/app/session.js
     const printer = thinkingPrinter(out, tty, !flags['no-think']);
-    const agent = new ChatAgent(client)
-        .setContext(config.context_tokens, config.context_fill)
-        .setContextNotice(config.context_notice)
-        .setCompaction(config.compact_tool_chars)
-        .setFolding(config.chat_fold_at, config.chat_fold_to, config.chat_keep_turns, config.chat_fold_llm)
-        .useMemory(memory);
-
-    /** @type {?ToolRunner} */
-    let runner = null;
-    if (!flags['no-tools']) {
-        runner = new ToolRunner(registry, root, config.tool_timeout);
-        new DocTools(runner.root()).register(runner);
-        new MemoryTools(runner.root(), config.memory_edit_files, config.memory_file, config.memory_max_bytes).register(runner);
-
-        // Конвертация документов: одноразовый контейнер (или pandoc хоста); без образа инструмент не предлагается.
-        // От --no-sandbox не зависит: это не песочница модели.
-        await new PandocTools(runner.root(), pandocOptions(config)).register(runner);
-
-        if (!flags['no-sandbox'] && fs.existsSync(config.docker_file)) {
-            const sandbox = new SandboxTools(
-                new SandboxManager(config.docker_file, ROOT, config.sandbox_dir),
-                runner.root(),
-                (msg) => {
-                    printer.end();
-                    out.write(dim(`[sandbox] ${msg}`) + '\n');
-                },
-            );
-            sandbox.register(runner);
-            await sandbox.cleanup(); // песочницы упавших ранее агентов
-            onExit.push(() => sandbox.shutdown());
-        }
-        agent.useTools(runner, config.max_tool_steps);
-    }
-
-    agent.onNotice((text) => {
-        printer.end();
-        out.write(dim(`[context] ${text}`) + '\n');
+    const session = await createSession(config, client, {
+        root: typeof flags.root === 'string' ? flags.root : config.tools_root,
+        baseDir: ROOT,
+        tools: !flags['no-tools'],
+        memory: !flags['no-memory'],
+        sandbox: !flags['no-sandbox'],
+        log: (kind, text) => {
+            printer.end();
+            out.write(dim(`[${kind}] ${text}`) + '\n');
+        },
     });
-    agent.onTool((name, toolArgs, result) => {
-        printer.end();
-        const status = result.startsWith('Ошибка:') ? result.split('\n')[0] : `${len(result)} симв.`;
-        out.write(dim(`[tool] ${name} ${toolArgs} → ${status}`) + '\n');
-    });
+    onExit.push(() => session.shutdown());
+    const { agent, runner } = session;
+    const reportMemory = () => out.write(dim('[memory] ' + memoryStatus(session, config, Boolean(flags['no-memory']))) + '\n');
 
     /** @param {string} text */
     const ask = async (text) => {
@@ -328,19 +284,6 @@ function llmCommand(models, args) {
  * Перед выходом — остановить песочницы сеанса (один раз, даже если сигналы приходят повторно).
  * @param {number} code
  */
-/**
- * Секция pandoc настроек + образ и лимиты песочницы (docker.json) для режима docker.
- * @param {Record<string, any>} config
- */
-function pandocOptions(config) {
-    const opts = { ...(config.pandoc ?? {}) };
-    if ((opts.mode ?? 'docker') !== 'host' && opts.docker?.image === undefined) {
-        const sandbox = new SandboxManager(config.docker_file, ROOT, config.sandbox_dir);
-        opts.docker = { ...(opts.docker ?? {}), ...PandocTools.sandboxOptions(sandbox) };
-    }
-    return opts;
-}
-
 let exiting = false;
 async function finish(code) {
     if (exiting) {

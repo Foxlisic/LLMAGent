@@ -24,11 +24,39 @@ node cli/locai.js --no-sandbox "..."                # без инструмен�
 node cli/locai.js --reasoning=low "..."             # уровень рассуждений (none … xhigh) вместо llm.json
 ```
 
+## Окно (GUI)
+
+Окно на Electron — бывший StrataChat (LocAI/StrataChat), перенесённый в этот проект: внешне то же, но отвечает
+теперь **агент** — тот же, что в консоли (инструменты, песочница, pandoc, память проекта, настройки и модель из
+`storage/`).
+
+```bash
+make install            # один раз: npm ci (скачивает Electron)
+make gui                # = npm run gui (electron . --no-sandbox)
+LOCAI_TOOLS_ROOT=/путь/к/проекту make gui   # с каким проектом работает агент (иначе tools_root или текущая папка)
+```
+
+- Шаги агента видны в сворачиваемом блоке «Размышления» у ответа: `[tool] read_file {...} → 120 симв.`,
+  `[sandbox] …`, `[context] свёрнуто …` — вперемешку с размышлениями модели.
+- История чата — SQLite в `~/.config/StrataChat/stratachat.db` (та же база, что у StrataChat: переписка
+  сохраняется). После перезапуска агент получает прошлую переписку чата (тексты вопросов и ответов; вызовы
+  инструментов прошлых сеансов не хранятся).
+- Модель, `reasoning_effort`, температура и прочее — из `storage/llm.json` и `storage/config.json`; ключи
+  `llm.*` в настройках SQLite больше не используются.
+- «Стоп» прерывает ответ (инструменты из прерванного ответа не выполняются); при выходе ответы сохраняются,
+  песочницы сеанса останавливаются.
+- Устройство: `gui/main/main.js` — окно и IPC (ES-модуль), `gui/main/chat.js` — чат на агенте (без Electron —
+  тестируется в `spec/gui-chat.test.js`), `gui/main/db.js` — хранилище, `gui/preload/preload.cjs` — мост
+  (CommonJS: preload в песочнице Chromium не бывает ES-модулем), `gui/renderer/` — окно как в StrataChat;
+  `marked` и `DOMPurify` копирует в `gui/renderer/vendor/` `npm ci` (`gui/scripts/vendor.js`).
+
 ## Состав
 
 | Путь | Что делает |
 |---|---|
-| `cli/locai.js` | консоль: флаги, подкоманды, диалог, подключение инструментов, статистика ответа |
+| `cli/locai.js` | консоль: флаги, подкоманды, диалог, статистика ответа |
+| `gui/` | окно на Electron (бывший StrataChat): `main/` — окно, чат на агенте, SQLite; `preload/`; `renderer/` |
+| `lib/app/session.js` | сеанс агента — одинаково для консоли и окна: память, инструменты, pandoc, песочница |
 | `cli/*-command.js`, `cli/output.js`, `cli/prompter.js` | подкоманды `tools`, `sandbox`, `pandoc`, `test`; вывод; вопросы-ответы |
 | `config.js` | схема настроек (тип, значение по умолчанию, пояснение) и `loadConfig()` |
 | `lib/llm/` | `Client` (`/v1/models`, `/v1/chat/completions`: `chat()` целиком, `stream()` потоком SSE, SOCKS5, отмена `{signal}`), `Response`, `ModelRegistry` |
@@ -53,6 +81,7 @@ node cli/locai.js --reasoning=low "..."             # уровень рассу�
 
 | Цель | Что делает |
 |---|---|
+| `make gui` | окно (Electron): чат с агентом |
 | `make` / `make chat` | диалог (`make chat Q="вопрос" MODEL=ollama ROOT=/путь`) |
 | `make once Q="..."` | один вопрос |
 | `make chat-nt` / `make chat-nm` | без инструментов / без памяти проекта |

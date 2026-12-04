@@ -24,6 +24,9 @@ Until 2026-12-04 the agent was PHP (history: `doc/step19…step28`).
 | `config.js` | settings schema (`SETTINGS`: type, default, help) + `loadConfig()`; values in `storage/config.json` |
 | `cli/locai.js` | CLI: flags, subcommands, REPL, tool/sandbox/pandoc wiring, stats, exit/signal cleanup |
 | `cli/{tools,sandbox,pandoc,test}-command.js`, `cli/output.js` | subcommands; console output helpers |
+| `lib/app/session.js` | `createSession()` — agent + memory + tools + pandoc + sandbox, shared by CLI and GUI (order = prompt text) |
+| `gui/main/{main,chat,db}.js` | Electron window + IPC (ESM) / chat on the agent, agent steps → «Размышления» / SQLite chats (`~/.config/StrataChat`) |
+| `gui/preload/preload.cjs`, `gui/renderer/` | IPC bridge (CJS) / window UI from StrataChat (keep its look) |
 | `lib/llm/client.js` | HTTP to `/v1/chat/completions`: `chat()`/`stream()` (SSE), tool_calls stitching, SOCKS5, `{signal}` |
 | `lib/llm/model-registry.js` | `storage/llm.json` + selected model (`config.json` `"model"`) + env → client config |
 | `lib/agent/base-agent.js` | system prompt, history (`_push`/`_rollback`), tool loop `ask()`, context accounting, folding |
@@ -42,14 +45,15 @@ Until 2026-12-04 the agent was PHP (history: `doc/step19…step28`).
 ## 3. Flow
 
 ```
-cli/locai.js → loadConfig() → subcommand (config|llm|tools|sandbox|pandoc|test) or REPL:
-  ModelRegistry → Client; ProjectMemory.load(root)
-  ChatAgent: setContext → setCompaction → setFolding → useMemory → useTools(ToolRunner)
+cli/locai.js → loadConfig() → subcommand (config|llm|tools|sandbox|pandoc|test) or REPL;
+gui/main/main.js → ChatService (one session per chat, history restored from SQLite):
+  ModelRegistry → Client; createSession(): ProjectMemory.load(root)
+  ChatAgent: setContext → setContextNotice → setCompaction → setFolding → useMemory → useTools(ToolRunner)
   ToolRunner(tool.json) + handlers: DocTools, MemoryTools, PandocTools (if image built), SandboxTools (unless --no-sandbox)
   ask(): loop { compact(history); used > chat_fold_at → fold();
                 messages() = system(prompt + memory + tool hints) + [summary] + history
                 → stream()/chat() → tool_calls ? ToolRunner.run() → history : answer }
-  exit (any: /exit, error, Ctrl+C, SIGTERM): onExit → SandboxTools.shutdown()
+  exit (any: /exit, error, Ctrl+C, SIGTERM; GUI will-quit): Session.shutdown() → SandboxTools.shutdown()
 ```
 
 Errors: `ToolFailure` → text for the model; `LlmError`/`SandboxError` → STDERR, exit 1; other errors → stack.

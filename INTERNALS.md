@@ -134,6 +134,15 @@ registration before the agent starts.
   message «[Картинка #N по запросу read_image]» with the image; source is limited to the chat's own images. `restorable()` rebuilds user turns with the marks.
   Renderer `images.js` (loaded before `renderer.js`): attachments, `chat.image(id)` → blob URL (CSP `img-src blob:`),
   `chat:image` updates the caption.
+- Answer images (step 40): `show_image` (`image.show`, `ImageTools` with `sink`): bytes from
+  `SandboxTools.readFile()` (path relative to the workspace or absolute inside it; no `..`) or from the project
+  (realpath inside the root), ≤ 20 MB → `ChatService` sink → codec (re-encode) → `images` row with `message_id` =
+  the assistant message, `description` = title, event `chat:attach`. Renderer: `withImageLinks()` turns
+  `](image:N)` into `](#locai-image-N)` before Markdown (DOMPurify keeps fragment URLs), `placeImages()` swaps in
+  blob URLs of this answer's images, the rest go to `.message-attachments`; CSP still `img-src 'self' blob:`.
+- Debug export: `ChatService.exportHistory(chatId)` → `sessionsDir/<id>.json` (`storage/sessions`), creating the
+  session from the DB if needed; `BaseAgent.debugDump()` = next request (`apiMessages`, image data URLs shortened),
+  tools, context estimate, archive (stored without images). Auto after each answer when `gui.debug_export`.
 - Properties (`gui/main/settings.js`, `SettingsCatalog`): fields `prompt`, `prompts` (key → text, own parts only), `vision_model`,
   `tools_off`, `model`, `reasoning`
   (`reasoning_effort` level or `null` = as the model in llm.json; options carry each model's own level),

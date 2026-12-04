@@ -179,3 +179,68 @@ window.api.chat.onImage(({ chatId, image }) => {
   fresh.querySelector('.image-caption').open = open;
   old.replaceWith(fresh);
 });
+
+// ---------- Картинки в ответе (show_image) ----------
+// Модель вставляет ![подпись](image:N) — окно показывает там картинку N этого ответа; не вставленные — внизу
+// ответа. Ссылки image:N превращаются в #locai-image-N до Markdown (DOMPurify пропускает только обычные адреса),
+// после — подставляется blob: картинки из БД. Чужие и несуществующие номера — пометкой.
+
+/** id ответа → его картинки (из истории и событий chat:attach) */
+const answerImages = new Map();
+
+function withImageLinks(text) {
+  return String(text ?? '').replace(/\]\(\s*<?image:(\d+)>?\s*\)/g, '](#locai-image-$1)');
+}
+
+function placeImages(node) {
+  const id = Number(node.dataset.id);
+  const own = answerImages.get(id) ?? [];
+  const used = new Set();
+  for (const img of node.querySelectorAll('.message-text img[src^="#locai-image-"]')) {
+    const n = Number(img.getAttribute('src').slice('#locai-image-'.length));
+    const known = own.find((x) => x.id === n);
+    if (!known) {
+      const miss = document.createElement('span');
+      miss.className = 'image-missing';
+      miss.textContent = `[нет картинки #${n}]`;
+      img.replaceWith(miss);
+      continue;
+    }
+    used.add(n);
+    img.removeAttribute('src');
+    img.classList.add('answer-image');
+    img.title = known.description || known.name;
+    img.addEventListener('load', () => afterGrow(), { once: true }); // картинка выросла — лента следует
+    imageUrl(n).then((url) => { img.src = url; }, (err) => console.error(err));
+    img.addEventListener('click', () => img.classList.toggle('zoomed'));
+  }
+  const box = node.querySelector('.message-attachments');
+  if (!box) return;
+  const rest = own.filter((x) => !used.has(x.id));
+  box.replaceChildren(...rest.map((x) => {
+    const fig = document.createElement('figure');
+    fig.className = 'answer-attachment';
+    const img = document.createElement('img');
+    img.className = 'answer-image';
+    img.alt = x.description || x.name;
+    img.title = `${x.name}, ${x.width}×${x.height}`;
+    img.addEventListener('load', () => afterGrow(), { once: true });
+    imageUrl(x.id).then((url) => { img.src = url; }, (err) => console.error(err));
+    img.addEventListener('click', () => img.classList.toggle('zoomed'));
+    fig.append(img);
+    if (x.description) {
+      const cap = document.createElement('figcaption');
+      cap.textContent = x.description;
+      fig.append(cap);
+    }
+    return fig;
+  }));
+  box.hidden = rest.length === 0;
+}
+
+window.api.chat.onAttach(({ chatId, messageId, image }) => {
+  answerImages.set(messageId, [...(answerImages.get(messageId) ?? []), image]);
+  if (chatId !== currentChatId) return;
+  const node = findMessage(messageId);
+  if (node) placeImages(node);
+});

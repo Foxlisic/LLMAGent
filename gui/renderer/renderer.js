@@ -161,8 +161,10 @@ function renderMessage(m) {
   if (m.role === 'assistant') {
     const text = el('div', 'message-text markdown');
     // ответ из истории уже целиком: подсветка всех блоков кода сразу
-    text.innerHTML = renderMarkdown(m.content, { final: m.status !== 'streaming' });
-    node.append(text);
+    text.innerHTML = renderMarkdown(withImageLinks(m.content), { final: m.status !== 'streaming' });
+    node.append(text, el('div', 'message-attachments'));
+    answerImages.set(m.id, [...(m.images ?? [])]);
+    placeImages(node);
   } else {
     if (m.images?.length) node.append(renderImages(m.images));
     if (m.content) node.append(el('div', 'message-text', m.content));
@@ -284,7 +286,10 @@ function flushRender(final = false) {
   lastRender = Date.now();
   for (const id of dirty) {
     const node = findMessage(id);
-    if (node) node.querySelector('.message-text').innerHTML = renderMarkdown(rawText.get(id), { final });
+    if (node) {
+      node.querySelector('.message-text').innerHTML = renderMarkdown(withImageLinks(rawText.get(id)), { final });
+      placeImages(node);
+    }
   }
   dirty.clear();
   afterGrow();
@@ -301,6 +306,27 @@ function setBusy(busy) {
 function updateSendButton() {
   btnSend.disabled = !streamingId && !input.value.trim() && !hasAttachments();
 }
+
+// ---------- Служебное сообщение над полем ввода ----------
+// Пока — итог экспорта истории; само прячется через 15 с
+
+let noticeTimer = null;
+
+function showNotice(text, action = null, run = null) {
+  const notice = document.getElementById('notice');
+  document.getElementById('notice-text').textContent = text;
+  const btn = document.getElementById('notice-btn');
+  btn.hidden = action === null;
+  btn.textContent = action ?? '';
+  btn.onclick = run;
+  notice.hidden = false;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { notice.hidden = true; }, 15000);
+}
+
+document.getElementById('notice-close').addEventListener('click', () => {
+  document.getElementById('notice').hidden = true;
+});
 
 // ---------- Открыть чат ----------
 // История из main (ответ в работе — в текущем состоянии); дальше его куски идут событиями chat:delta

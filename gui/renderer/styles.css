@@ -1161,3 +1161,27 @@ body.maximized .icon-restore  { display: block; }
 .image-error .image-caption > summary,
 .image-skipped .image-caption > summary { color: #c0392b; }
 .image-description { white-space: pre-wrap; margin-top: 4px; color: var(--text); }
+
+.notice-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.notice-close { border: 0; background: transparent; font-size: 16px; color: #888; padding: 0 4px; }
+
+/* ===== Картинки в ответе (show_image) ===== */
+.message-text img.answer-image,
+.answer-attachment img {
+  display: block;
+  max-width: 100%;
+  max-height: 480px;
+  margin: 8px 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: #fff;
+  cursor: zoom-in;
+}
+
+.message-text img.answer-image.zoomed,
+.answer-attachment img.zoomed { max-height: none; cursor: zoom-out; }
+
+.message-attachments { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.answer-attachment { margin: 0; }
+.answer-attachment figcaption { color: var(--muted); font-size: calc(12.5px * var(--chat-scale)); }
+.image-missing { color: #c0392b; }

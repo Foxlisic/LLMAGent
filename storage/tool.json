@@ -427,6 +427,32 @@
             "max_output_chars": 4000
         },
         {
+            "name": "show_image",
+            "description": "Показать картинку пользователю в ответе: PNG или JPEG из песочницы (по умолчанию, если она запущена) или из проекта. Вернёт номер N — вставь в ответ ![подпись](image:N).",
+            "label": "Картинка в ответ",
+            "brief": "\"{path}\"[ из {source}]",
+            "disabled": 0,
+            "handler": "image.show",
+            "params": {
+                "path": {
+                    "type": "string",
+                    "description": "Путь к PNG/JPEG: в песочнице — от её рабочей папки (или абсолютный внутри неё), в проекте — от корня проекта",
+                    "required": true
+                },
+                "source": {
+                    "type": "string",
+                    "description": "Откуда: sandbox или project; по умолчанию sandbox, если песочница запущена, иначе project",
+                    "required": false
+                },
+                "title": {
+                    "type": "string",
+                    "description": "Подпись к картинке (коротко)",
+                    "required": false
+                }
+            },
+            "max_output_chars": 2000
+        },
+        {
             "name": "memory_update",
             "description": "Изменить раздел MEMORY.md (память проекта), ISSUE.md (задачи и замечания), JOURNAL.md (журнал) или INTERNALS.md (подробности для правок кода): заменить тело раздела, дописать в конец или начало, создать новый раздел. Правки памяти действуют со следующего сеанса.",
             "label": "Правка памяти",

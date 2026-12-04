@@ -29,7 +29,7 @@ const chatRequests = (from) => llm.requests.slice(from).filter((r) => r.url === 
  * Окно без Electron: свой проект, своя БД, события в список; done(id) — дождаться конца ответа
  * @param {import('node:test').TestContext} t
  */
-function setup(t, { db = null, sandboxDir = null } = {}) {
+function setup(t, { db = null, sandboxDir = null, gui = {} } = {}) {
     const dir = fs.realpathSync(tmpDir(t, 'locai-gui-'));
     const root = path.join(dir, 'project');
     fs.mkdirSync(root);
@@ -49,9 +49,10 @@ function setup(t, { db = null, sandboxDir = null } = {}) {
         events.push([channel, payload]);
         if (channel === 'chat:done') waiters.get(payload.messageId)?.();
     };
-    const load = () => ({
-        ...loadConfig({ env: {} }), sandbox_dir: sandboxDir ?? path.join(dir, 'sandboxes'), memory_max_bytes: 0,
-    });
+    const load = () => {
+        const cfg = loadConfig({ env: {} });
+        return { ...cfg, sandbox_dir: sandboxDir ?? path.join(dir, 'sandboxes'), memory_max_bytes: 0, gui: { ...cfg.gui, ...gui } };
+    };
     /** модель из свойств чата — в llm (имя), запросы — в имитацию */
     const apply = (config, name) => ({
         ...config, llm: name,
@@ -64,7 +65,7 @@ function setup(t, { db = null, sandboxDir = null } = {}) {
             return { name, width: 2, height: 1, data };
         },
     };
-    const chat = new ChatService(store, emit, { load, apply, root, codec });
+    const chat = new ChatService(store, emit, { load, apply, root, codec, sessionsDir: path.join(dir, 'sessions') });
     const done = (id) => new Promise((resolve) => {
         if (events.some(([c, p]) => c === 'chat:done' && p.messageId === id)) resolve(undefined);
         else waiters.set(id, () => resolve(undefined));
@@ -335,7 +336,7 @@ test('свойства: наследование при создании (про
     await assert.rejects(chat.saveSettings('chat', inProject.id, { ...v, prompts: { nope: 'x' } }), /Нет части промпта «nope»/);
     assert.deepEqual(v.prompts, s.defaults.prompts, 'по умолчанию — встроенные тексты всех частей');
     assert.deepEqual(s.options.prompts.map((x) => x.key),
-        ['memory_header', 'memory_footer', 'tools', 'context', 'archive', 'docs', 'memory', 'sandbox', 'pandoc', 'images', 'summarize', 'vision']);
+        ['memory_header', 'memory_footer', 'tools', 'context', 'archive', 'docs', 'memory', 'sandbox', 'pandoc', 'images', 'show_image', 'summarize', 'vision']);
     const r = await chat.saveSettings('chat', inProject.id, { ...v, reasoning: 'none' });
     assert.deepEqual([r.values.reasoning, r.own.includes('reasoning')], ['none', true]);
     assert.equal((await chat.saveSettings('chat', inProject.id, { ...r.values, reasoning: null })).values.reasoning, null, 'null — как у модели');
@@ -565,4 +566,72 @@ test('read_image в окне: только картинки этого чата'
     await done(chat.send(0, 'ещё раз #1').assistantMessage.id);
     const [, again] = chatRequests(from2);
     assert.equal(again.messages.at(-1).content[1].type, 'image_url');
+});
+
+test('show_image: картинка из проекта — к ответу (пересборка), номер для ![…](image:N); вне проекта и не картинка — ошибка', async (t) => {
+    const { chat, store, events, root, done } = setup(t);
+    fs.writeFileSync(path.join(root, 'pic.png'), PNG);
+    fs.writeFileSync(path.join(root, 'note.txt'), 'не картинка');
+    llm.push(call('c1', 'show_image', { path: 'pic.png', source: 'project', title: 'График' }),
+        call('c2', 'show_image', { path: '../outside.png', source: 'project' }),
+        call('c3', 'show_image', { path: 'note.txt' }),
+        answer('Вот: ![График](image:1)'));
+    const { assistantMessage } = chat.send(0, 'покажи картинку');
+    await done(assistantMessage.id);
+    const m = store.getMessage(assistantMessage.id);
+    assert.equal(m?.content, 'Вот: ![График](image:1)');
+    assert.equal(m?.steps[0].result,
+        'Картинка #1 «pic.png», 2×1 добавлена к ответу. Чтобы показать её в нужном месте, вставь в ответ ![График](image:1) — иначе она будет внизу ответа.');
+    assert.match(m?.steps[1].result, /^Ошибка: (Путь вне проекта|Файл не найден в проекте): \.\.\/outside\.png/);
+    assert.match(m?.steps[2].result, /^Ошибка: «note\.txt»: можно только PNG или JPEG/);
+    assert.deepEqual(m?.steps.map((s) => s.label), ['Картинка в ответ', 'Картинка в ответ', 'Картинка в ответ']);
+    const img = store.getImage(1);
+    assert.deepEqual([img?.message_id, img?.description, img?.status], [assistantMessage.id, 'График', 'done']);
+    assert.deepEqual(events.filter(([c]) => c === 'chat:attach').map(([, p]) => [p.messageId, p.image.id]), [[assistantMessage.id, 1]]);
+    assert.deepEqual(chat.history(0).messages.at(-1).images.map((i) => i.id), [1]);
+});
+
+test('show_image из песочницы: путь от рабочей папки или абсолютный внутри неё; песочницы нет — понятная ошибка', async (t) => {
+    const { ImageTools } = await import('../lib/tools/image-tools.js');
+    const reads = [];
+    const sandbox = /** @type {any} */ ({ running: () => true, readFile: async (p) => { reads.push(p); return PNG; } });
+    const got = [];
+    const tools = new ImageTools(/** @type {any} */ ({}), {
+        sink: (data, name, title) => { got.push([name, title, data.length]); return { id: 5, width: 2, height: 1 }; },
+        sandbox, root: null,
+    });
+    assert.match(await tools.show({ path: '/tmp/workspace/out/chart.png', title: 'Продажи' }), /^Картинка #5 «chart\.png», 2×1/);
+    assert.deepEqual([reads, got], [['/tmp/workspace/out/chart.png'], [['chart.png', 'Продажи', PNG.length]]]);
+    const idle = new ImageTools(/** @type {any} */ ({}), { sink: () => ({ id: 1, width: 1, height: 1 }), sandbox: { running: () => false }, root: null });
+    await assert.rejects(idle.show({ path: 'a.png', source: 'sandbox' }), /Песочница не запущена/);
+    await assert.rejects(idle.show({ path: 'a.png', source: 'web' }), /source: sandbox или project/);
+});
+
+test('экспорт истории: следующий запрос как есть, без base64 и ключей; gui_debug_export — после каждого ответа', async (t) => {
+    const { chat, done, dir } = setup(t, { gui: { debug_export: true } });
+    llm.push({ json: completion('Кот.') }, answer('Это кот.'));
+    await done(chat.send(0, 'что тут?', [{ name: 'a.png', data: PNG }]).assistantMessage.id);
+    const file = path.join(dir, 'sessions', '0.json');
+    for (let i = 0; i < 50 && !fs.existsSync(file); i++) await new Promise((r) => setTimeout(r, 20));
+    const auto = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.equal(auto.chat.id, 0);
+
+    assert.equal(await chat.exportHistory(0), file);
+    const d = JSON.parse(fs.readFileSync(file, 'utf8'));
+    const msgs = d.agent.request.messages;
+    assert.equal(msgs[0].role, 'system');
+    assert.match(msgs[0].content, /^Ты полезный ассистент/);
+    const q = msgs.find((m) => Array.isArray(m.content));
+    assert.match(q.content[1].image_url.url, /^data:image\/png;base64,.*… \(\d+ симв\.\)$/);
+    assert.ok(d.agent.request.tools.some((x) => x.function.name === 'read_image'));
+    assert.ok(d.agent.context.limit_tokens > 0 && d.agent.context.image_tokens > 0);
+    assert.equal(d.db_messages.length, 2);
+    assert.ok(!JSON.stringify(d).includes('api_key') && !('headers' in d.model));
+    assert.equal(d.model.llm, 'strata');
+    assert.ok(Object.values(d.agent.archive).some((m) => m.role === 'assistant' && m.content === 'Это кот.'));
+
+    // чат без сеанса (после перезапуска) — сеанс создаётся из БД
+    const c = chat.createChat();
+    const f2 = await chat.exportHistory(c.id);
+    assert.equal(JSON.parse(fs.readFileSync(f2, 'utf8')).agent.request.messages.length, 1);
 });

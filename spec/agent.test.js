@@ -332,7 +332,7 @@ test('read_image: картинка — следующим сообщением �
     const { agent } = setup(t);
     const runner = /** @type {any} */ (agent)._tools;
     const stored = { id: 7, name: 'a.png', width: 56, height: 28, description: 'Кот.', status: 'done', url: 'data:image/png;base64,QQ==' };
-    new ImageTools({ get: (id) => (id === 7 ? stored : null) }, agent, true).register(runner);
+    new ImageTools(agent, { source: { get: (id) => (id === 7 ? stored : null) }, sees: true }).register(runner);
     assert.ok(runner.names().includes('read_image'));
     const from = llm.requests.length;
     llm.push(callsReply(toolCall('c1', 'read_image', { id: 7 })), { json: completion('Вижу кота.') });
@@ -343,7 +343,7 @@ test('read_image: картинка — следующим сообщением �
     const shown = second.messages.at(-1);
     assert.deepEqual([shown.role, shown.content[0].text, shown.content[1].image_url.url], ['user', '[Картинка #7 по запросу read_image]', stored.url]);
 
-    const blind = new ImageTools({ get: () => stored }, agent, false);
+    const blind = new ImageTools(agent, { source: { get: () => stored }, sees: false });
     assert.match(blind.read({ id: '7' }), /не понимает картинки — доступно только описание\.\nРаспознано раньше:\nКот\./);
-    assert.throws(() => new ImageTools({ get: () => null }, agent, true).read({ id: '3' }), (e) => e instanceof ToolFailure && /Нет картинки #3/.test(e.message));
+    assert.throws(() => new ImageTools(agent, { source: { get: () => null }, sees: true }).read({ id: '3' }), (e) => e instanceof ToolFailure && /Нет картинки #3/.test(e.message));
 });

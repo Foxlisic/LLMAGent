@@ -56,6 +56,7 @@ export const SETTINGS = {
     pandoc_timeout: { type: 'integer', default: 60, min: 1, help: 'секунд на один файл' },
     pandoc_max_files: { type: 'integer', default: 10, min: 1, help: 'файлов за один вызов' },
 
+    gui_debug_export: { type: 'boolean', default: false, help: 'окно, отладка: после каждого ответа писать историю чата, как её видит модель, в storage/sessions/<id чата>.json (вручную — «Экспорт истории» в меню чата)' },
     gui_markdown_ms: { type: 'integer', default: 200, min: 0, help: 'окно: перерисовка Markdown ответа не чаще раза в столько мс (200 = 5 раз в секунду; меньше — живее, но больше CPU; 0 — на каждый кусок). Читается при открытии окна' },
 };
 
@@ -166,6 +167,7 @@ export function loadConfig({ file = SETTINGS_FILE, env = process.env } = {}) {
         },
 
         gui: {
+            debug_export: /** @type {boolean} */ (v.gui_debug_export),
             markdown_ms: /** @type {number} */ (v.gui_markdown_ms),
         },
     };

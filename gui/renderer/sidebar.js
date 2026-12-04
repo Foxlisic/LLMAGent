@@ -211,6 +211,7 @@ const chatRow = (id) => `.tree-chat[data-chat="${id}"]`;
 function chatMenu(chat, archived) {
   return [
     { label: 'Свойства…', run: () => openSettings('chat', chat.id) },
+    { label: 'Экспорт истории (отладка)', run: () => exportHistory(chat.id) },
     { label: 'Переименовать', run: () => renameInline(chatRow(chat.id), chat.title, (t) => chatsApi.rename(chat.id, t)) },
     archived
       ? { label: 'Вернуть из архива', run: () => act(chatsApi.archive(chat.id, false)) }
@@ -394,6 +395,18 @@ for (const area of [projectsEl, treeEl]) {
 }
 
 document.addEventListener('dragend', clearDropMarks);
+
+// ---------- Экспорт истории ----------
+// storage/sessions/<id>.json — что видит модель; сообщение над полем ввода с кнопкой «Показать в папке»
+
+async function exportHistory(chatId) {
+  try {
+    const file = await chatsApi.exportHistory(chatId);
+    showNotice(`История сохранена: ${file}`, 'Показать в папке', () => chatsApi.showExport(file));
+  } catch (err) {
+    showNotice(`Экспорт не удался: ${String(err?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')}`);
+  }
+}
 
 // ---------- Новый чат, папка, проект ----------
 

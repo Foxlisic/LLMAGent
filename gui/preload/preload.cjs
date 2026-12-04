@@ -28,6 +28,8 @@ contextBridge.exposeInMainWorld('api', {
     image: (id) => ipcRenderer.invoke('chat:image', id),
     // { chatId, image } — картинка распознана (описание, status)
     onImage: (callback) => subscribe('chat:image', callback),
+    // { chatId, messageId, image } — картинка к ответу (show_image)
+    onAttach: (callback) => subscribe('chat:attach', callback),
     stop: (chatId) => ipcRenderer.send('chat:stop', chatId),
 
     // { chatId, messageId, content, reasoning } — очередной кусок ответа
@@ -47,6 +49,9 @@ contextBridge.exposeInMainWorld('api', {
     archive: (id, archived) => ipcRenderer.invoke('chats:archive', id, archived),
     move: (id, projectId, folderId = null) => ipcRenderer.invoke('chats:move', id, projectId, folderId),
     remove: (id) => ipcRenderer.invoke('chats:delete', id),
+    // отладка: история, как её видит модель → storage/sessions/<id>.json (путь к файлу)
+    exportHistory: (id) => ipcRenderer.invoke('chats:export', id),
+    showExport: (file) => ipcRenderer.invoke('chats:show-export', file),
     onChanged: (callback) => subscribe('chats:changed', callback),
   },
 

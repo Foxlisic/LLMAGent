@@ -4,6 +4,8 @@
 // ответа (событие chat:step), итог ответа — статистикой stats (время, токены, контекст).
 // Без Electron — его подключает main.js (emit = рассылка в окна), поэтому сервис тестируется в Node.
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { ROOT, SETTINGS, loadConfig } from '../../config.js';
 import { createSession } from '../../lib/app/session.js';
 import { Client, LlmError, ModelRegistry } from '../../lib/llm/index.js';
@@ -38,6 +40,7 @@ const AUTO_TITLE_MAX = 60;     // название нового чата — н�
  * @property {string} [baseDir]  корень LocAI (Dockerfile песочницы)
  * @property {?string} [root]    рабочий каталог по умолчанию; null — tools_root из config.json или текущая папка
  * @property {?ImageCodec} [codec] проверка и пересборка картинок (main.js — на nativeImage); null — без картинок
+ * @property {string} [sessionsDir] куда «Экспорт истории» пишет <chatId>.json (по умолчанию storage/sessions)
  */
 
 /**
@@ -69,13 +72,15 @@ export class ChatService {
         this.live = new Map();
         /** @type {Map<number, Promise<Session>>} сеанс агента на чат — создаётся при первом вопросе */
         this.sessions = new Map();
-        /** @type {Map<number, {log: (kind: string, text: string) => void, tool: (event: ToolEvent) => void}>}
+        /** @type {Map<number, {log: (kind: string, text: string) => void, tool: (event: ToolEvent) => void,
+         *   image: import('../../lib/tools/image-tools.js').ImageSink}>}
          *  куда пишут шаги агента текущего ответа */
         this.sinks = new Map();
         this._load = opts.load ?? (() => loadConfig());
         this._apply = opts.apply ?? applyModel;
         this._baseDir = opts.baseDir ?? ROOT;
         this._codec = opts.codec ?? null;
+        this.sessionsDir = opts.sessionsDir ?? path.join(ROOT, 'storage', 'sessions');
         this.catalog = new SettingsCatalog({ load: this._load, root: opts.root ?? null });
         /** @type {Map<string, Client>} клиент — один на модель и уровень рассуждений */
         this._clients = new Map();
@@ -328,6 +333,15 @@ export class ChatService {
         return { config, client };
     }
 
+    /** Включена ли выгрузка истории после каждого ответа (gui_debug_export в config.json) */
+    _debugExport() {
+        try {
+            return this._load().gui?.debug_export === true;
+        } catch {
+            return false;
+        }
+    }
+
     /**
      * Модель чата для записи в сообщение (настройки с ошибкой — null: ошибку покажет сам ответ)
      * @param {{settings: Record<string, any>}} chat
@@ -410,6 +424,7 @@ export class ChatService {
         const state = {
             content: '', reasoning: '', status: 'streaming', /** @type {?string} */ error: null,
             /** @type {Step[]} */ steps: [], /** @type {?Stats} */ stats: null,
+            /** @type {ImageRow[]} картинки ответа (show_image) */ images: [],
         };
         const started = performance.now();
         this.live.set(messageId, state);
@@ -469,6 +484,18 @@ export class ChatService {
                     result: [...result].slice(0, RESULT_PREVIEW).join(''), truncated: [...result].length > RESULT_PREVIEW,
                 });
             },
+            // show_image: проверка и пересборка (как у картинок от пользователя), картинка — к этому ответу
+            image: (data, name, title) => {
+                if (this._codec === null) throw new Error('Картинки здесь не поддерживаются');
+                const clean = this._codec.normalize(data, name);
+                const row = this.store.addImage(chatId, messageId, clean);
+                this.store.updateImage(row.id, { description: title, status: 'done' });
+                /** @type {ImageRow} */
+                const image = { ...row, description: title, status: 'done' };
+                state.images.push(image);
+                this.emit('chat:attach', { chatId, messageId, image });
+                return image;
+            },
         });
 
         try {
@@ -497,6 +524,49 @@ export class ChatService {
         if (this.stale.has(chatId)) this._dropSession(chatId).catch(() => {});
         this.emit('chat:done', { chatId, messageId, status: state.status, error: state.error, stats: state.stats });
         this._changed(); // «отвечает» снят
+        // отладка: gui_debug_export — история после каждого ответа
+        if (this._debugExport()) {
+            this.exportHistory(chatId).catch((err) => console.error('Экспорт истории:', err instanceof Error ? err.message : err));
+        }
+    }
+
+    // ---------- Отладка: экспорт истории ----------
+
+    /**
+     * Записать в sessionsDir/<chatId>.json историю чата так, как её видит модель: следующий запрос целиком
+     * (системный промпт, сводка, история с пометками сжатия, картинки — без base64, инструменты), оценка контекста,
+     * архив сеанса, свойства чата, модель (без ключей), сообщения из БД с шагами. Сеанса ещё нет — он создаётся из БД.
+     * @param {number} chatId
+     * @returns {Promise<string>} путь к файлу
+     */
+    async exportHistory(chatId) {
+        const chat = this.store.requireChat(chatId);
+        const values = this.catalog.effective(chat.settings);
+        const live = [...this.live.keys()];
+        const session = await this.session(chatId, live);
+        const { config } = this._clientFor(values.model, values.reasoning);
+        const pick = /** @type {const} */ (['llm', 'model', 'base_url', 'stream', 'reasoning_effort',
+            'reasoning_budget_tokens', 'options', 'context_tokens', 'context_fill', 'timeout']);
+        const dump = {
+            exported_at: new Date().toISOString(),
+            chat: {
+                id: chat.id, title: chat.title, archived: chat.archived,
+                project: chat.project_id === null ? null : { id: chat.project_id, title: this.store.getProject(chat.project_id)?.title ?? null },
+                folder: chat.folder_id === null ? null : { id: chat.folder_id, title: this.store.getFolder(chat.folder_id)?.title ?? null },
+                busy: this.active.has(chatId),
+            },
+            settings: { ...values, own: Object.keys(chat.settings) },
+            model: Object.fromEntries(pick.filter((k) => config[k] !== undefined).map((k) => [k, config[k]])),
+            root: session.root,
+            agent: session.agent.debugDump(),
+            db_messages: this.history(chatId).messages,
+        };
+        fs.mkdirSync(this.sessionsDir, { recursive: true });
+        const file = path.join(this.sessionsDir, `${chatId}.json`);
+        const tmp = file + '.tmp';
+        fs.writeFileSync(tmp, JSON.stringify(dump, null, 2) + '\n');
+        fs.renameSync(tmp, file);
+        return file;
     }
 
     // ---------- Картинки ----------
@@ -612,6 +682,11 @@ export class ChatService {
                     prompt: values.prompt,
                     prompts: ownPrompts(values.prompts),
                     images: { get: (id) => this._storedImage(chatId, id) },
+                    imageSink: (data, name, title) => {
+                        const sink = this.sinks.get(chatId);
+                        if (sink === undefined) throw new Error('Ответ уже закончен');
+                        return sink.image(data, name, title);
+                    },
                     imagesVisible: this._modelSees(chatId),
                     toolsOff: values.tools_off,
                     sandboxProfile: values.docker_profile,
@@ -676,7 +751,7 @@ export function restorable(messages, exclude) {
  */
 export function uiSettings(load = loadConfig) {
     try {
-        return { ...load().gui };
+        return { markdown_ms: load().gui.markdown_ms };
     } catch {
         return { markdown_ms: /** @type {number} */ (SETTINGS.gui_markdown_ms.default) };
     }

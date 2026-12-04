@@ -136,6 +136,13 @@ ipcMain.handle('chats:rename', (_event, id, title) => chat?.renameChat(Number(id
 ipcMain.handle('chats:archive', (_event, id, archived) => chat?.archiveChat(Number(id), Boolean(archived)));
 ipcMain.handle('chats:move', (_event, id, project, folder) => chat?.moveChat(Number(id), optId(project), optId(folder)));
 ipcMain.handle('chats:delete', (_event, id) => chat?.deleteChat(Number(id)));
+// отладка: история чата, как её видит модель → storage/sessions/<id>.json; показать файл — только оттуда
+ipcMain.handle('chats:export', (_event, id) => chat?.exportHistory(Number(id)));
+ipcMain.handle('chats:show-export', (_event, file) => {
+  const dir = chat?.sessionsDir;
+  const full = path.resolve(String(file ?? ''));
+  if (dir && full.startsWith(path.resolve(dir) + path.sep) && fs.existsSync(full)) shell.showItemInFolder(full);
+});
 ipcMain.handle('projects:create', (_event, title) => chat?.createProject(title ?? undefined));
 ipcMain.handle('projects:rename', (_event, id, title) => chat?.renameProject(Number(id), title));
 ipcMain.handle('projects:archive', (_event, id, archived) => chat?.archiveProject(Number(id), Boolean(archived)));

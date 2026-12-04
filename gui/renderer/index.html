@@ -180,8 +180,9 @@
 
         <!-- Служебные уведомления (от модели или ядра) — пока скрыто -->
         <div class="notice" id="notice" hidden>
-          <span>Пример уведомления. Здесь будет служебное сообщение.</span>
-          <button class="notice-btn">Подробнее</button>
+          <span class="notice-text" id="notice-text"></span>
+          <button class="notice-btn" id="notice-btn" hidden></button>
+          <button class="notice-close" id="notice-close" title="Закрыть" aria-label="Закрыть">×</button>
         </div>
 
         <div class="composer" id="composer">

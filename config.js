@@ -60,8 +60,11 @@ export const SETTINGS = {
     gui_markdown_ms: { type: 'integer', default: 200, min: 0, help: 'окно: перерисовка Markdown ответа не чаще раза в столько мс (200 = 5 раз в секунду; меньше — живее, но больше CPU; 0 — на каждый кусок). Читается при открытии окна' },
 };
 
-/** Поля config.json, которые не настройки агента: выбранная модель (ModelRegistry) */
-const RESERVED = ['model'];
+/**
+ * Поля config.json, которые не настройки агента: выбранная модель (ModelRegistry); в профилях окна ещё
+ * распознавание картинок (vision_model) и уровень рассуждений (reasoning) — см. lib/app/profiles.js
+ */
+export const RESERVED = ['model', 'vision_model', 'reasoning'];
 
 /**
  * @typedef {{value: any, source: 'config.json'|'по умолчанию'|'окружение'|'текущая папка'}} Resolved

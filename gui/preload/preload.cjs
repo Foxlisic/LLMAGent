@@ -71,6 +71,14 @@ contextBridge.exposeInMainWorld('api', {
     remove: (id) => ipcRenderer.invoke('folders:delete', id),
   },
 
+  // Персонализация → Профили: { slug, readonly, list, data, base, meta }
+  profiles: {
+    get: (slug) => ipcRenderer.invoke('profiles:get', slug),
+    save: (slug, data) => ipcRenderer.invoke('profiles:save', slug, data),
+    clone: (from, slug) => ipcRenderer.invoke('profiles:clone', from, slug),
+    remove: (slug) => ipcRenderer.invoke('profiles:delete', slug),
+  },
+
   // Свойства: kind — 'project' | 'folder' | 'chat'
   settings: {
     get: (kind, id) => ipcRenderer.invoke('settings:get', kind, id),

@@ -7,6 +7,8 @@ import { BrowserWindow, Menu, app, dialog, ipcMain, nativeImage, shell } from 'e
 import { ROOT } from '../../config.js';
 import { ChatService, uiSettings } from './chat.js';
 import { createCodec } from './images.js';
+import { profileView } from './profiles.js';
+import { BASE_SLUG, Profiles } from '../../lib/app/profiles.js';
 import { Store } from './db.js';
 
 const here = import.meta.dirname;
@@ -153,6 +155,20 @@ ipcMain.handle('folders:rename', (_event, id, title) => chat?.renameFolder(Numbe
 ipcMain.handle('folders:archive', (_event, id, archived) => chat?.archiveFolder(Number(id), Boolean(archived)));
 ipcMain.handle('folders:collapse', (_event, id, collapsed) => chat?.collapseFolder(Number(id), Boolean(collapsed)));
 ipcMain.handle('folders:delete', (_event, id) => chat?.deleteFolder(Number(id)));
+
+// ---------- Персонализация → Профили (storage/profiles/<slug>/: отличия от storage/*.json) ----------
+
+const profiles = new Profiles({ storageDir: path.join(ROOT, 'storage') });
+ipcMain.handle('profiles:get', (_event, slug) => profileView(profiles, String(slug ?? BASE_SLUG)));
+ipcMain.handle('profiles:save', (_event, slug, data) => {
+  profiles.save(String(slug), data);
+  return profileView(profiles, String(slug));
+});
+ipcMain.handle('profiles:clone', (_event, from, slug) => profileView(profiles, profiles.clone(String(from), String(slug))));
+ipcMain.handle('profiles:delete', (_event, slug) => {
+  profiles.remove(String(slug));
+  return profileView(profiles, BASE_SLUG);
+});
 
 // ---------- Свойства проекта / папки / чата ----------
 

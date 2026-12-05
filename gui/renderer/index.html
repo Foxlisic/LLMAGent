@@ -121,7 +121,7 @@
           <button class="nav-item" title="Запланированные задачи">
             <svg class="icon"><use href="#i-clock"/></svg><span class="label">Запланированные задачи</span>
           </button>
-          <button class="nav-item" title="Персонализация">
+          <button class="nav-item" id="btn-personalization" title="Персонализация">
             <svg class="icon"><use href="#i-sliders"/></svg><span class="label">Персонализация</span>
           </button>
         </nav>
@@ -219,6 +219,22 @@
       </div>
     </section>
 
+    <!-- ===== Персонализация → Профили (строит profiles.js; вместо чата, пока открыта) ===== -->
+    <section class="settings-view profiles-view" id="profiles-view" hidden>
+      <div class="chat-header">
+        <nav class="breadcrumbs">
+          <button class="crumb crumb-link" id="profiles-back" title="Вернуться к чату">← К чату</button>
+          <span class="crumb">/</span>
+          <span class="crumb">Персонализация</span>
+          <span class="crumb">/</span>
+          <span class="crumb">Профили</span>
+        </nav>
+      </div>
+      <div class="settings-scroll">
+        <div class="settings-form profiles-form" id="profiles-form"></div>
+      </div>
+    </section>
+
     <!-- ===== Свойства проекта / папки / чата (строит settings.js; вместо чата, пока открыта) ===== -->
     <section class="settings-view" id="settings-view" hidden>
       <div class="chat-header">
@@ -241,6 +257,7 @@
   <script src="markdown.js"></script>
   <script src="sidebar.js"></script>
   <script src="settings.js"></script>
+  <script src="profiles.js"></script>
   <script src="images.js"></script>
   <script src="renderer.js"></script>
 

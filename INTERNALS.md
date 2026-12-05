@@ -140,6 +140,15 @@ registration before the agent starts.
   the assistant message, `description` = title, event `chat:attach`. Renderer: `withImageLinks()` turns
   `](image:N)` into `](#locai-image-N)` before Markdown (DOMPurify keeps fragment URLs), `placeImages()` swaps in
   blob URLs of this answer's images, the rest go to `.message-attachments`; CSP still `img-src 'self' blob:`.
+- Profiles (`lib/app/profiles.js`, `Profiles`): base = `storage/{config,llm,docker,tool}.json` + built-in prompts
+  (`{prompt, parts}`), read-only; own = `storage/profiles/<slug>/{config,llm,docker,prompts}.json` as RFC 7386 merge
+  patches (`mergePatch` / `diffPatch`) and `tool.json` `{tools: {name: patch | full | null}}` (`applyTools` /
+  `diffTools`: base order, new ones appended). `save()` validates by building the files into `buildDir/check`
+  (`build()`) and reading them with `resolveSettings`, `ModelRegistry`, `ToolRegistry.validate` + checks of model,
+  `vision_model` (needs `vision: true`), `reasoning`, `docker.default_profile`, prompts; empty patch → file removed.
+  `config.js` `RESERVED` now also allows `vision_model` and `reasoning` in config.json (profile-only, CLI ignores
+  them). Window: `gui/main/profiles.js` `profileView()` + IPC `profiles:get|save|clone|delete`;
+  `gui/renderer/profiles.js` edits a copy of the profile in memory until «Сохранить».
 - Debug export: `ChatService.exportHistory(chatId)` → `sessionsDir/<id>.json` (`storage/sessions`), creating the
   session from the DB if needed; `BaseAgent.debugDump()` = next request (`apiMessages`, image data URLs shortened),
   tools, context estimate, archive (stored without images). Auto after each answer when `gui.debug_export`.

@@ -34,6 +34,7 @@
 | 38 | [step38-gui-images.md](step38-gui-images.md) | Картинки на вход: пересборка в PNG, распознавание моделью из свойств, отметка в вопросе и вместо картинки в истории; БД v5 |
 | 39 | [step39-gui-image-compaction.md](step39-gui-image-compaction.md) | Сжатие картинок: картинка живёт `chat_image_turns` ходов (и меньше при нехватке контекста), потом — отметка; `read_image(id)` |
 | 40 | [step40-gui-answer-images.md](step40-gui-answer-images.md) | Картинки в ответе: `show_image` из песочницы или проекта, `![…](image:N)` в тексте, иначе внизу; экспорт истории в `storage/sessions/<id>.json` |
+| 41 | [step41-gui-profiles.md](step41-gui-profiles.md) | Персонализация → Профили: клонирование, вкладки (общие, промпты, инструменты), отличия от storage/*.json в storage/profiles/<имя>/ |
 
 ## Шаблон
 

@@ -35,6 +35,7 @@ function modelReasoning(options, model) {
 function showChatView() {
   settingsOpen = null;
   settingsView.hidden = true;
+  document.getElementById('profiles-view').hidden = true;
   chatView.hidden = false;
 }
 
@@ -76,6 +77,7 @@ async function openSettings(kind, id) {
   }
   settingsOpen = { kind, id };
   chatView.hidden = true;
+  document.getElementById('profiles-view').hidden = true;
   settingsView.hidden = false;
   renderSettings(s);
 }

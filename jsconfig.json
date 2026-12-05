@@ -17,6 +17,7 @@
         "lib/**/*.js",
         "cli/**/*.js",
         "config.js",
-        "gui/main/**/*.js"
+        "gui/main/**/*.js",
+        "agents/**/*.js"
     ]
 }

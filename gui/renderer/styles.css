@@ -1252,3 +1252,4 @@ body.maximized .icon-restore  { display: block; }
 /* подпункты меню панели (Персонализация → Профили) */
 .nav-sub { display: flex; flex-direction: column; padding-left: 26px; }
 .nav-sub-item { font-size: 13.5px; }
+.profiles-body + .settings-actions { margin-top: 18px; }

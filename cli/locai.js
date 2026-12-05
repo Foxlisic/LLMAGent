@@ -7,6 +7,7 @@
 //   node cli/locai.js sandbox ...      песочницы в Docker (build | start | exec | put | export | list | stop | cleanup)
 //   node cli/locai.js pandoc check     готов ли pandoc_convert (docker/образ или pandoc хоста, движок, стили)
 //   node cli/locai.js test [NAME ...]  тесты агента на модели (storage/tests.json; --list — список)
+//   node cli/locai.js agents [NAME|N]  свои агенты (agents/<имя>/): список / запустить
 //   node cli/locai.js --models         список моделей на сервере выбранной модели
 //   node cli/locai.js "вопрос"         один вопрос, ответ потоком
 //   node cli/locai.js                  диалог (/help — справка, /reset — очистить историю, /exit — выход)
@@ -34,6 +35,8 @@ import { PandocCommand } from './pandoc-command.js';
 import { SandboxCommand } from './sandbox-command.js';
 import { TestCommand } from './test-command.js';
 import { ToolsCommand } from './tools-command.js';
+import { AgentsCommand } from './agents-command.js';
+import { Prompter, InputClosed } from './prompter.js';
 
 
 /** @type {Array<() => Promise<void>>} что сделать перед выходом (остановить песочницы сеанса) */
@@ -44,6 +47,7 @@ const USAGE = `
   /help, /?        эта справка
   /reset           очистить историю (системный промпт, память и инструменты остаются)
   /think [LEVEL]   уровень рассуждений: ${REASONING_LEVELS.join(' | ')} | default (как у модели в llm.json)
+  /agents          свои агенты (agents/<имя>/): список, номер — запустить
   /exit, /quit     выход (или Ctrl+D)
   Ctrl+C           во время ответа — прервать ответ; в приглашении — выход
   Память проекта: MEMORY.md в корне дописывается к системному промпту (--no-memory — отключить)
@@ -74,6 +78,10 @@ const USAGE = `
 
 Документы:
   node cli/locai.js pandoc check                     готов ли pandoc_convert (.md → pdf/html)
+
+Свои агенты (agents/<имя>/: agent.json + index.js):
+  node cli/locai.js agents                           список
+  node cli/locai.js agents NAME|N                    запустить (вопросы агента — из ввода)
 
 Тесты агента на модели (storage/tests.json, отчёт — storage/test-results/):
   node cli/locai.js test [NAME ...] [--model=NAME]   прогнать все или выбранные
@@ -124,6 +132,30 @@ async function main() {
         });
         const root = typeof flags.root === 'string' ? flags.root : null;
         return new TestCommand(tests, config.tests_file, config.test_results_dir, root, { out, tty }).run(args.slice(1), Boolean(flags.list));
+    }
+
+    if (args[0] === 'agents') {
+        const prompter = new Prompter(process.stdin, out);
+        const input = {
+            ask: async (/** @type {string} */ q) => {
+                try {
+                    return await prompter.ask(q.replace(/:\s*$/, ''), '', true);
+                } catch (e) {
+                    if (e instanceof InputClosed) return null;
+                    throw e;
+                }
+            },
+        };
+        const cmd = new AgentsCommand(config, client, { out, tty, think: !flags['no-think'], input });
+        try {
+            if (args[1] === undefined) {
+                cmd.list();
+                return 0;
+            }
+            return await cmd.run(args[1]);
+        } finally {
+            prompter.close();
+        }
     }
 
     if (flags.models) {
@@ -183,8 +215,17 @@ async function main() {
     const rl = readline.createInterface({ input: process.stdin, output: out, terminal: tty });
     rl.on('SIGINT', () => rl.close());
     rl.setPrompt('\n> ');
+    // Один источник строк и для диалога, и для вопросов агентов (/agents): с вводом из pipe строки приходят
+    // пачкой, и rl.question их бы не увидел
+    const lines = rl[Symbol.asyncIterator]();
+    const nextLine = async () => {
+        const next = await lines.next();
+        return next.done ? null : String(next.value);
+    };
     rl.prompt();
-    for await (const raw of rl) {
+    for (;;) {
+        const raw = await nextLine();
+        if (raw === null) break;
         const line = raw.trim();
         if (line === '/exit' || line === '/quit') {
             break;
@@ -194,6 +235,13 @@ async function main() {
         } else if (line === '/reset') {
             agent.reset();
             out.write('История очищена\n');
+        } else if (line === '/agents') {
+            const ask = async (/** @type {string} */ q) => {
+                out.write(q);
+                return nextLine();
+            };
+            const cmd = new AgentsCommand(config, client, { out, tty, think: !flags['no-think'], input: { ask } });
+            await cmd.choose();
         } else if (line === '/think' || line.startsWith('/think ')) {
             const arg = line.slice(6).trim();
             try {

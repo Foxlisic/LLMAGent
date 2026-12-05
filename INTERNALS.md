@@ -201,6 +201,23 @@ registration before the agent starts.
 - Manual end-to-end check (not in `npm test`): Playwright `_electron` + `xvfb-run`, mock LLM via `LOCAI_BASE_URL`,
   isolated `XDG_CONFIG_HOME`, `LOCAI_TOOLS_ROOT`.
 
+## Custom agents (agents/)
+
+- `lib/agents/registry.js`: `listAgents(dir)` — subfolders with `agent.json` + `index.js`, sorted by name;
+  `pickAgent(list, key)` — 1-based number or name; `loadAgent(info, ctx)` — `import(index.js)`, `new Default(ctx)`,
+  requires `welcome()`/`run()`; `runAgent(agent)` — `welcome()` false → cancel, else `run()`, `shutdown?.()` always.
+- `AgentContext`: `info`, `config`, `client`, `baseDir`, `io {ask, yes, say, log}`, `onDelta`, `signal`,
+  `createSession(opts)` (= `lib/app/session.js` with `baseDir` filled in). The agent chooses tools (`toolsOff`),
+  prompt, memory/sandbox; host does not write files for it.
+- CLI: `cli/agents-command.js` (`AgentsCommand`: `list`, `choose`, `run`; codes 0 / 1 cancel or unknown / 130 Ctrl+C).
+  REPL reads lines through ONE async iterator (`nextLine()`): with piped stdin `rl.question()` would miss lines
+  already buffered by `for await`, so `/agents` dialog questions use the same iterator.
+- mindmap: `scan.js` `scanProject(root)` (skips `.git`, `node_modules`, `vendor`, `dist`, `build`, `storage`, hidden
+  dirs except `.github`; ≤ 20000 files) → languages, tree, manifests, entry candidates, routes, layers; `factsText()` ≤
+  14000 chars. Session: tools on, memory off, sandbox off, write tools off (`memory_update`, `note`,
+  `pandoc_convert`, `sandbox_*`, `show_image`); two asks — survey (entries, 1–3 call paths), write (fixed OVERVIEW
+  sections); `unwrap()` strips a ```markdown fence; file + stamp line written by the agent.
+
 ## Verify edits (full list)
 
 ```bash

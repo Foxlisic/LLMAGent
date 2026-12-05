@@ -36,6 +36,7 @@
 | 40 | [step40-gui-answer-images.md](step40-gui-answer-images.md) | Картинки в ответе: `show_image` из песочницы или проекта, `![…](image:N)` в тексте, иначе внизу; экспорт истории в `storage/sessions/<id>.json` |
 | 41 | [step41-gui-profiles.md](step41-gui-profiles.md) | Персонализация → Профили: клонирование, вкладки (общие, промпты, инструменты), отличия от storage/*.json в storage/profiles/<имя>/ |
 | 42 | [step42-gui-profile-apply.md](step42-gui-profile-apply.md) | Профиль в свойствах («Применить» с подтверждением), storage/prompts.json, подменю «Персонализация», авто-высота полей, Enter с подтверждением |
+| 43 | [step43-agents-mindmap.md](step43-agents-mindmap.md) | Свои агенты `agents/` (консоль: `/agents`, `agents NAME`), агент mindmap → OVERVIEW.md; разделитель на странице профилей |
 
 ## Шаблон
 

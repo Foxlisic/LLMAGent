@@ -221,7 +221,7 @@ function renderSettings(s) {
   actions.append(error, cancel, save);
 
   settingsForm.replaceChildren(
-    title, note,
+    title, note, profileRow(s),
     field('Рабочий каталог', rootRow, { own: own.has('root'), reset: resetField('root'), hint: `Корень проекта для инструментов и памяти. По умолчанию: ${d.root}` }),
     field('Модель', model, { own: own.has('model'), reset: resetField('model'), hint: 'Из storage/llm.json' }),
     field('Распознавание картинок', vision, { own: own.has('vision_model'), reset: resetField('vision_model'), hint: 'Модель, которая описывает присланные картинки (vision: true в llm.json). Описание идёт агенту вместе с картинкой, а в дальнейшем диалоге — вместо неё' }),
@@ -232,6 +232,7 @@ function renderSettings(s) {
     field('Инструменты', toolsBox, { own: own.has('tools_off'), reset: resetField('tools_off'), hint: 'По умолчанию включены все. Выключенные модель не видит' }),
     actions,
   );
+  autosizeAll(settingsForm);
   settingsForm.onsubmit = async (e) => {
     e.preventDefault();
     save.disabled = true;
@@ -251,6 +252,62 @@ function renderSettings(s) {
     }
   };
 }
+
+// Профиль свойств: выбор и «Применить» (с подтверждением: своё стирается)
+function profileRow(s) {
+  const box = node('div', 'settings-field settings-profile');
+  const head = node('div', 'settings-label');
+  head.append(node('span', null, 'Профиль'));
+  const row = node('div', 'settings-row');
+  const pick = node('select', 'settings-input');
+  pick.setAttribute('aria-label', 'Профиль');
+  for (const p of s.profiles) {
+    const opt = node('option', null, p.title);
+    opt.value = p.slug;
+    pick.append(opt);
+  }
+  pick.value = s.values.profile;
+  const apply = node('button', 'btn', 'Применить');
+  apply.type = 'button';
+  const confirm = node('div', 'settings-confirm');
+  confirm.hidden = true;
+  apply.addEventListener('click', () => {
+    const title = pick.options[pick.selectedIndex]?.textContent ?? pick.value;
+    confirm.replaceChildren(
+      node('span', null, `Применить профиль «${title}»? Все свойства ${KIND_OF[s.kind]} заменятся значениями профиля, своё (модель, промпты, инструменты, каталог…) сотрётся.`),
+    );
+    const yes = node('button', 'btn btn-primary btn-sm', 'Да, применить');
+    yes.type = 'button';
+    const no = node('button', 'btn btn-sm', 'Отмена');
+    no.type = 'button';
+    yes.addEventListener('click', async () => {
+      try {
+        const saved = await settingsApi.applyProfile(s.kind, s.id, pick.value);
+        renderSettings(saved);
+        updateModelName();
+        const ok = settingsForm.querySelector('.settings-error');
+        ok.textContent = `Профиль «${title}» применён`;
+        ok.classList.add('ok');
+        ok.hidden = false;
+      } catch (err) {
+        confirm.replaceChildren(node('span', 'settings-error', String(err?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')));
+      }
+    });
+    no.addEventListener('click', () => { confirm.hidden = true; });
+    confirm.append(yes, no);
+    confirm.hidden = false;
+    no.focus();
+  });
+  row.append(pick, apply);
+  box.append(head, row, confirm);
+  const hint = s.missingProfile
+    ? `Профиля «${s.missingProfile}» больше нет — работают значения базового.`
+    : 'Значения по умолчанию ниже — из профиля. Новые папки и чаты получают профиль вместе с остальными свойствами. Профили — в «Персонализации».';
+  box.append(node('div', `settings-hint${s.missingProfile ? ' settings-warn' : ''}`, hint));
+  return box;
+}
+
+const KIND_OF = { project: 'проекта', folder: 'папки', chat: 'чата' };
 
 // Значения формы → объект свойств
 function collect() {

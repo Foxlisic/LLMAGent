@@ -28,7 +28,7 @@ Until 2026-12-04 the agent was PHP (history: `doc/step19…step28`).
 | `gui/main/{main,chat,db}.js` | Electron window + IPC (ESM) / chat on the agent, agent steps → `steps` + `stats` (`chat:step`) / SQLite projects + folders + chats (`storage/db/agent-ask.db`, v4) |
 | `gui/main/settings.js` | properties of project / folder / chat: prompt, prompts (parts), tools_off, model, reasoning, docker_profile, root — overrides only, copy at creation |
 | `lib/agent/prompts.js` | list of replaceable system-prompt parts (key → built-in text) |
-| `lib/app/profiles.js`, `gui/renderer/profiles.js` | profiles: `storage/profiles/<slug>/*.json` = merge patches over `storage/*.json`; Персонализация → Профили page |
+| `lib/app/profiles.js`, `gui/renderer/profiles.js` | profiles: `storage/profiles/<slug>/*.json` = merge patches over `storage/*.json` (+ `storage/prompts.json`); Персонализация → Профили page; `profile` in properties |
 | `lib/tools/image-tools.js` | `read_image(id)` — re-show a chat image; `show_image(path)` — PNG/JPEG from sandbox or project into the answer (`![…](image:N)`); window only |
 | `lib/agent/vision.js`, `gui/main/images.js` | image recognition request + marks `[Картинка #N …]` / checking and re-encoding user images (nativeImage → PNG) |
 | `lib/tools/brief.js` | window line for a tool call: `describeCall` (`label`, `brief` template), `resultSummary` |

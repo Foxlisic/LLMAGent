@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { DatabaseSync } from 'node:sqlite';
-import { loadConfig } from '../config.js';
+import { ROOT, loadConfig } from '../config.js';
 import { ChatService, restorable, uiSettings } from '../gui/main/chat.js';
 import { Store } from '../gui/main/db.js';
 import { fakeDocker } from './helpers/fake-docker.js';
@@ -29,7 +29,7 @@ const chatRequests = (from) => llm.requests.slice(from).filter((r) => r.url === 
  * Окно без Electron: свой проект, своя БД, события в список; done(id) — дождаться конца ответа
  * @param {import('node:test').TestContext} t
  */
-function setup(t, { db = null, sandboxDir = null, gui = {} } = {}) {
+function setup(t, { db = null, sandboxDir = null, gui = {}, profiles = undefined } = {}) {
     const dir = fs.realpathSync(tmpDir(t, 'locai-gui-'));
     const root = path.join(dir, 'project');
     fs.mkdirSync(root);
@@ -65,7 +65,7 @@ function setup(t, { db = null, sandboxDir = null, gui = {} } = {}) {
             return { name, width: 2, height: 1, data };
         },
     };
-    const chat = new ChatService(store, emit, { load, apply, root, codec, sessionsDir: path.join(dir, 'sessions') });
+    const chat = new ChatService(store, emit, { load, apply, root, codec, sessionsDir: path.join(dir, 'sessions'), profiles });
     const done = (id) => new Promise((resolve) => {
         if (events.some(([c, p]) => c === 'chat:done' && p.messageId === id)) resolve(undefined);
         else waiters.set(id, () => resolve(undefined));
@@ -634,4 +634,69 @@ test('экспорт истории: следующий запрос как ес
     const c = chat.createChat();
     const f2 = await chat.exportHistory(c.id);
     assert.equal(JSON.parse(fs.readFileSync(f2, 'utf8')).agent.request.messages.length, 1);
+});
+
+test('профиль в свойствах: «Применить» — значения и сеанс из профиля, своё стирается; дети наследуют; профиль удалён — базовый', async (t) => {
+    const { Profiles } = await import('../lib/app/profiles.js');
+    const pdir = tmpDir(t, 'locai-gui-prof-');
+    const storage = path.join(pdir, 'storage');
+    fs.mkdirSync(storage);
+    for (const f of ['config.json', 'llm.json', 'docker.json', 'tool.json', 'prompts.json']) {
+        fs.copyFileSync(path.join(ROOT, 'storage', f), path.join(storage, f));
+    }
+    const profiles = new Profiles({ storageDir: storage, buildDir: path.join(pdir, 'build') });
+    profiles.clone('base', 'review');
+    const data = profiles.load('review');
+    data.config.model = 'ollama';
+    data.config.reasoning = 'low';
+    data.prompts.prompt = 'Ты строгий ревьюер.';
+    data.tools.find((x) => x.name === 'search').disabled = 1;
+    data.tools.find((x) => x.name === 'read_file').description = 'Прочитать файл (из профиля)';
+    profiles.save('review', data);
+
+    const { chat, store, done } = setup(t, { profiles });
+    const project = chat.createProject();
+    let s = chat.settings('project', project.id);
+    assert.deepEqual(s.profiles.map((p) => p.slug), ['base', 'review']);
+    await chat.saveSettings('project', project.id, { ...s.values, prompt: 'Своё.' });
+    await assert.rejects(chat.applyProfile('project', project.id, 'nope'), /Нет профиля «nope»/);
+    s = await chat.applyProfile('project', project.id, 'review');
+    assert.deepEqual(store.getProject(project.id)?.settings, { profile: 'review' }, 'своё стёрто');
+    assert.deepEqual([s.values.profile, s.values.model, s.values.reasoning, s.values.prompt, s.own],
+        ['review', 'ollama', 'low', 'Ты строгий ревьюер.', []]);
+    assert.ok(!s.options.tools.some((x) => x.name === 'search'), 'выключенный в профиле — не в списке');
+    // своё поверх профиля сохраняется вместе с профилем
+    s = await chat.saveSettings('project', project.id, { ...s.values, reasoning: 'high' });
+    assert.deepEqual(store.getProject(project.id)?.settings, { profile: 'review', reasoning: 'high' });
+
+    const c = chat.createChat(project.id);
+    assert.equal(chat.settings('chat', c.id).values.profile, 'review', 'чат наследует профиль');
+    const from = llm.requests.length;
+    llm.push(answer('ок'));
+    await done(chat.send(c.id, 'привет').assistantMessage.id);
+    const [req] = chatRequests(from);
+    assert.match(req.messages[0].content, /^Ты строгий ревьюер\./);
+    assert.equal(req.reasoning_effort, 'high');
+    const names = req.tools.map((x) => x.function.name);
+    assert.ok(!names.includes('search') && names.includes('read_file'));
+    assert.equal(req.tools.find((x) => x.function.name === 'read_file').function.description.split('\n')[0], 'Прочитать файл (из профиля)');
+
+    // профиль удалили — свойства работают с базовым, страница знает, какого нет
+    profiles.remove('review');
+    const gone = chat.settings('chat', c.id);
+    assert.deepEqual([gone.values.profile, gone.missingProfile], ['base', 'review']);
+    await chat.applyProfile('chat', c.id, 'base');
+    assert.deepEqual(store.getChat(c.id)?.settings, {});
+});
+
+test('storage/prompts.json: базовые промпты поверх встроенных; ошибки файла понятны', async (t) => {
+    const { loadPrompts, DEFAULT_PROMPTS } = await import('../lib/agent/prompts.js');
+    const dir = tmpDir(t, 'locai-prompts-');
+    const file = path.join(dir, 'prompts.json');
+    assert.deepEqual(loadPrompts(file).parts, DEFAULT_PROMPTS, 'нет файла — встроенные');
+    fs.writeFileSync(file, JSON.stringify({ parts: { tools: 'Мои правила.' } }));
+    const p = loadPrompts(file);
+    assert.deepEqual([p.prompt, p.parts.tools, p.parts.context], ['Ты полезный ассистент. Отвечай на русском, по делу.', 'Мои правила.', DEFAULT_PROMPTS.context]);
+    fs.writeFileSync(file, JSON.stringify({ parts: { nope: 'x' } }));
+    assert.throws(() => loadPrompts(file), /нет части «nope»/);
 });

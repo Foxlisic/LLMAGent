@@ -83,6 +83,8 @@ contextBridge.exposeInMainWorld('api', {
   settings: {
     get: (kind, id) => ipcRenderer.invoke('settings:get', kind, id),
     save: (kind, id, values) => ipcRenderer.invoke('settings:save', kind, id, values),
+    // свойства заменяются значениями профиля целиком
+    applyProfile: (kind, id, slug) => ipcRenderer.invoke('settings:apply-profile', kind, id, slug),
     pickDir: (current) => ipcRenderer.invoke('settings:pick-dir', current),
   },
 });

@@ -131,6 +131,7 @@ export function loadConfig({ file = SETTINGS_FILE, env = process.env } = {}) {
     const v = Object.fromEntries(Object.entries(resolveSettings(file, env)).map(([k, r]) => [k, r.value]));
     return {
         llm_file: storage('llm.json'),
+        prompts_file: storage('prompts.json'),
         config_file: file,
         connect_timeout: /** @type {number} */ (v.connect_timeout),
         timeout: /** @type {number} */ (v.timeout),

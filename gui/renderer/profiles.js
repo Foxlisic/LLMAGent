@@ -150,6 +150,7 @@ function renderProfiles(message = null, ok = false) {
   const scroll = profilesForm.closest('.settings-scroll');
   const top = scroll.scrollTop;
   profilesForm.replaceChildren(pnode('h1', 'settings-title', 'Профили'), head, note, tabs, body, actions);
+  autosizeAll(profilesForm);
   scroll.scrollTop = top;
 }
 
@@ -450,5 +451,5 @@ function toolDetails(data, tool, i) {
   return box;
 }
 
-document.getElementById('btn-personalization').addEventListener('click', () => openProfiles());
+document.getElementById('btn-profiles').addEventListener('click', () => openProfiles());
 document.getElementById('profiles-back').addEventListener('click', showChatView);

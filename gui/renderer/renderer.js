@@ -506,6 +506,7 @@ async function send() {
     clearAttachments();
     if (chatId !== currentChatId) return; // пока отправляли, переключились — ответ увидим, вернувшись
     input.value = '';
+    autosize(input);
     messagesEl.append(renderMessage(userMessage), renderMessage(assistantMessage));
     streamingId = assistantMessage.id;
     rawText.set(streamingId, '');
@@ -522,15 +523,52 @@ btnSend.addEventListener('click', () => {
   else send();
 });
 
-// Enter — отправить, Shift+Enter — новая строка
+// Enter — спросить «Отправить?» (чтобы недописанное не ушло случайно), ещё Enter — отправить, Esc — писать дальше;
+// Ctrl+Enter или Shift+Enter — новая строка. Кнопка «Отправить» мышью — сразу, без вопроса.
+const sendConfirm = document.getElementById('send-confirm');
+
+function askSend() {
+  if (!input.value.trim() && !hasAttachments()) return;
+  sendConfirm.hidden = false;
+  document.getElementById('send-confirm-yes').focus();
+}
+
+function hideSendConfirm(focus = true) {
+  sendConfirm.hidden = true;
+  if (focus) input.focus();
+}
+
 input.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+  if (e.key !== 'Enter' || e.isComposing) return;
+  if (e.ctrlKey || e.metaKey) {
     e.preventDefault();
-    send();
+    input.setRangeText('\n', input.selectionStart, input.selectionEnd, 'end');
+    input.dispatchEvent(new Event('input'));
+    return;
+  }
+  if (e.shiftKey) return; // новая строка как обычно
+  e.preventDefault();
+  if (streamingId) return;
+  askSend();
+});
+
+document.getElementById('send-confirm-yes').addEventListener('click', () => {
+  hideSendConfirm(false);
+  send();
+});
+document.getElementById('send-confirm-no').addEventListener('click', () => hideSendConfirm());
+sendConfirm.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    e.stopPropagation();
+    hideSendConfirm();
   }
 });
 
-input.addEventListener('input', updateSendButton);
+input.addEventListener('input', () => {
+  updateSendButton();
+  if (!sendConfirm.hidden) hideSendConfirm(false);
+});
+autosizeOn(input, 3); // до 3 исходных высот, дальше — прокрутка в поле
 
 chatApi.onDelta(({ chatId, messageId, content, reasoning }) => {
   if (chatId !== currentChatId) return;

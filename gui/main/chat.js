@@ -11,6 +11,7 @@ import { createSession } from '../../lib/app/session.js';
 import { Client, LlmError, ModelRegistry } from '../../lib/llm/index.js';
 import { DEFAULT_CHAT_TITLE } from './db.js';
 import { SettingsCatalog } from './settings.js';
+import { BASE_SLUG, Profiles } from '../../lib/app/profiles.js';
 import { IMAGE_MAX_COUNT } from './images.js';
 import { describeImage, withImages } from '../../lib/agent/vision.js';
 import { DEFAULT_PROMPTS } from '../../lib/agent/prompts.js';
@@ -41,6 +42,7 @@ const AUTO_TITLE_MAX = 60;     // название нового чата — н�
  * @property {?string} [root]    рабочий каталог по умолчанию; null — tools_root из config.json или текущая папка
  * @property {?ImageCodec} [codec] проверка и пересборка картинок (main.js — на nativeImage); null — без картинок
  * @property {string} [sessionsDir] куда «Экспорт истории» пишет <chatId>.json (по умолчанию storage/sessions)
+ * @property {?Profiles} [profiles] профили (Персонализация); null — только базовый
  */
 
 /**
@@ -81,7 +83,10 @@ export class ChatService {
         this._baseDir = opts.baseDir ?? ROOT;
         this._codec = opts.codec ?? null;
         this.sessionsDir = opts.sessionsDir ?? path.join(ROOT, 'storage', 'sessions');
-        this.catalog = new SettingsCatalog({ load: this._load, root: opts.root ?? null });
+        this.catalog = new SettingsCatalog({
+            load: this._load, root: opts.root ?? null,
+            profiles: opts.profiles === undefined ? new Profiles({ storageDir: path.join(ROOT, 'storage') }) : opts.profiles,
+        });
         /** @type {Map<string, Client>} клиент — один на модель и уровень рассуждений */
         this._clients = new Map();
         /** @type {Set<number>} свойства чата сменились во время ответа — сеанс пересоздать после него */
@@ -276,12 +281,38 @@ export class ChatService {
      */
     settings(kind, id) {
         const row = this._row(kind, id);
-        const { defaults, options } = this.catalog.info();
+        const { defaults, options } = this.catalog.info(row.settings.profile);
         const values = this.catalog.effective(row.settings);
+        const wanted = typeof row.settings.profile === 'string' ? row.settings.profile : BASE_SLUG;
         return {
-            kind, id, title: row.title, values, own: Object.keys(row.settings),
+            kind, id, title: row.title, values, own: Object.keys(row.settings).filter((k) => k !== 'profile'),
             ownPrompts: Object.keys(row.settings.prompts ?? {}), defaults, options,
+            profiles: this.catalog.profiles?.list() ?? [{ slug: BASE_SLUG, title: BASE_SLUG, readonly: true }],
+            // профиль свойств удалён — работают значения базового, страница предупредит
+            missingProfile: wanted !== values.profile ? wanted : null,
         };
+    }
+
+    /**
+     * Применить профиль: свойства заменяются значениями профиля целиком (своё стирается). Дети не меняются —
+     * новые получат профиль при создании. У чата — новый сеанс со следующего вопроса.
+     * @param {'project'|'folder'|'chat'} kind
+     * @param {number} id
+     * @param {string} slug
+     */
+    async applyProfile(kind, id, slug) {
+        this._row(kind, id);
+        if (slug !== BASE_SLUG && !this.catalog.profiles?.has(slug)) throw new Error(`Нет профиля «${slug}»`);
+        const settings = slug === BASE_SLUG ? {} : { profile: slug };
+        if (kind === 'project') this.store.setProjectSettings(id, settings);
+        else if (kind === 'folder') this.store.setFolderSettings(id, settings);
+        else {
+            this.store.setChatSettings(id, settings);
+            if (this.active.has(id)) this.stale.add(id);
+            else await this._dropSession(id);
+        }
+        this._changed();
+        return this.settings(kind, id);
     }
 
     /**
@@ -292,8 +323,8 @@ export class ChatService {
      * @param {Record<string, any>} values
      */
     async saveSettings(kind, id, values) {
-        this._row(kind, id);
-        const clean = this.catalog.clean(values);
+        const row = this._row(kind, id);
+        const clean = this.catalog.clean({ ...values, profile: row.settings.profile }); // профиль — только «Применить»
         if (kind === 'project') this.store.setProjectSettings(id, clean);
         else if (kind === 'folder') this.store.setFolderSettings(id, clean);
         else {
@@ -320,11 +351,13 @@ export class ChatService {
      * Настройки и клиент модели (клиент — один на модель и уровень рассуждений)
      * @param {string} model
      * @param {?string} reasoning null — как у модели в llm.json
+     * @param {?string} [profile] профиль свойств (модели — из его llm.json)
      */
-    _clientFor(model, reasoning) {
-        const config = this._apply(this._load(), model);
+    _clientFor(model, reasoning, profile = null) {
+        const slug = this.catalog.profileOf(profile);
+        const config = this._apply(this.catalog.config(slug), model);
         if (reasoning !== null) config.reasoning_effort = reasoning;
-        const key = `${model}|${reasoning ?? ''}`;
+        const key = `${slug}|${model}|${reasoning ?? ''}`;
         let client = this._clients.get(key);
         if (client === undefined) {
             client = new Client(config);
@@ -544,7 +577,7 @@ export class ChatService {
         const values = this.catalog.effective(chat.settings);
         const live = [...this.live.keys()];
         const session = await this.session(chatId, live);
-        const { config } = this._clientFor(values.model, values.reasoning);
+        const { config } = this._clientFor(values.model, values.reasoning, values.profile);
         const pick = /** @type {const} */ (['llm', 'model', 'base_url', 'stream', 'reasoning_effort',
             'reasoning_budget_tokens', 'options', 'context_tokens', 'context_fill', 'timeout']);
         const dump = {
@@ -585,7 +618,7 @@ export class ChatService {
         if (images.length === 0) return [];
         const values = this.catalog.effective(this.store.requireChat(chatId).settings);
         const model = values.vision_model ?? values.model;
-        const sees = this.catalog.info().options.models.find((m) => m.name === model)?.vision ?? false;
+        const sees = this.catalog.info(values.profile).options.models.find((m) => m.name === model)?.vision ?? false;
         const prompt = values.prompts.vision;
         const out = [];
         let n = 0;
@@ -602,7 +635,7 @@ export class ChatService {
                 row = { ...img, description: why, status: 'skipped' };
             } else {
                 try {
-                    const { client } = this._clientFor(model, null);
+                    const { client } = this._clientFor(model, null, values.profile);
                     const text = await describeImage(client, this._dataUrl(img.id), img.name, { prompt, signal });
                     row = { ...img, description: text, status: 'done' };
                 } catch (err) {
@@ -625,7 +658,7 @@ export class ChatService {
     /** Понимает ли картинки модель чата (vision в llm.json) — тогда картинки идут ей вместе с описанием @param {number} chatId */
     _modelSees(chatId) {
         const values = this.catalog.effective(this.store.requireChat(chatId).settings);
-        return this.catalog.info().options.models.find((m) => m.name === values.model)?.vision ?? false;
+        return this.catalog.info(values.profile).options.models.find((m) => m.name === values.model)?.vision ?? false;
     }
 
     /**
@@ -676,7 +709,7 @@ export class ChatService {
             pending = (async () => {
                 // свойства чата (своё поверх настроек по умолчанию): модель, промпт, инструменты, песочница, каталог
                 const values = this.catalog.effective(this.store.requireChat(chatId).settings);
-                const { config, client } = this._clientFor(values.model, values.reasoning);
+                const { config, client } = this._clientFor(values.model, values.reasoning, values.profile);
                 const session = await createSession(config, client, {
                     root: values.root,
                     prompt: values.prompt,

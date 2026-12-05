@@ -149,6 +149,13 @@ registration before the agent starts.
   `config.js` `RESERVED` now also allows `vision_model` and `reasoning` in config.json (profile-only, CLI ignores
   them). Window: `gui/main/profiles.js` `profileView()` + IPC `profiles:get|save|clone|delete`;
   `gui/renderer/profiles.js` edits a copy of the profile in memory until «Сохранить».
+- Profiles in properties (step 42): settings field `profile` (absent = base). `SettingsCatalog.info(slug)` /
+  `config(slug)`: base → `load()`; own → `Profiles.config(slug, load())` = base config + profile config.json keys
+  that differ from storage's + paths to the built files (`buildDir/s-<slug>/{config,llm,docker,tool,prompts}.json`).
+  `ChatService.applyProfile(kind, id, slug)` replaces settings with `{profile}` (chat — session dropped);
+  `saveSettings` keeps the stored profile; clients are cached per `profile|model|reasoning`. `storage/prompts.json`
+  (`loadPrompts`, config `prompts_file`): base prompts over built-ins; `createSession` passes its parts that differ
+  from built-ins (`ownParts`) under `opts.prompts`, so with built-in texts goldens stay byte-identical.
 - Debug export: `ChatService.exportHistory(chatId)` → `sessionsDir/<id>.json` (`storage/sessions`), creating the
   session from the DB if needed; `BaseAgent.debugDump()` = next request (`apiMessages`, image data URLs shortened),
   tools, context estimate, archive (stored without images). Auto after each answer when `gui.debug_export`.

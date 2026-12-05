@@ -174,6 +174,7 @@ ipcMain.handle('profiles:delete', (_event, slug) => {
 
 ipcMain.handle('settings:get', (_event, kind, id) => chat?.settings(kindOf(kind), Number(id)));
 ipcMain.handle('settings:save', (_event, kind, id, values) => chat?.saveSettings(kindOf(kind), Number(id), values ?? {}));
+ipcMain.handle('settings:apply-profile', (_event, kind, id, slug) => chat?.applyProfile(kindOf(kind), Number(id), String(slug)));
 // Выбор рабочего каталога — системный диалог выбора папки
 ipcMain.handle('settings:pick-dir', async (event, current) => {
   const win = senderWindow(event);
@@ -186,7 +187,7 @@ ipcMain.handle('settings:pick-dir', async (event, current) => {
 app.whenReady().then(() => {
   fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
   store = new Store(DB_FILE);
-  chat = new ChatService(store, broadcast, { codec: createCodec(nativeImage) });
+  chat = new ChatService(store, broadcast, { codec: createCodec(nativeImage), profiles });
 
   Menu.setApplicationMenu(null); // убираем верхнее меню
   createWindow();

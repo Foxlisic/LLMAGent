@@ -15,13 +15,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { loadConfig } from '../../config.js';
 import { DEFAULT_PROMPT } from '../../lib/agent/chat-agent.js';
-import { DEFAULT_PROMPTS, PROMPT_PARTS } from '../../lib/agent/prompts.js';
+import { DEFAULT_PROMPTS, PROMPT_PARTS, loadPrompts } from '../../lib/agent/prompts.js';
+import { BASE_SLUG } from '../../lib/app/profiles.js';
 import { ModelRegistry } from '../../lib/llm/index.js';
 import { REASONING_LEVELS } from '../../lib/llm/reasoning.js';
 import { ToolRegistry } from '../../lib/tools/registry.js';
 
 /**
- * @typedef {{prompt: string, prompts: Record<string, string>, tools_off: string[], model: string,
+ * @typedef {import('../../lib/app/profiles.js').Profiles} Profiles
+ * @typedef {{profile: string, prompt: string, prompts: Record<string, string>, tools_off: string[], model: string,
  *   vision_model: ?string, reasoning: ?string, docker_profile: ?string,
  *   root: string}} Values
  * @typedef {{name: string, description: string}} Option
@@ -33,24 +35,46 @@ import { ToolRegistry } from '../../lib/tools/registry.js';
  *   prompts: PromptOption[]}} Options
  */
 
-export const FIELDS = /** @type {const} */ (['prompt', 'prompts', 'tools_off', 'model', 'vision_model', 'reasoning', 'docker_profile', 'root']);
+export const FIELDS = /** @type {const} */ (['profile', 'prompt', 'prompts', 'tools_off', 'model', 'vision_model', 'reasoning', 'docker_profile', 'root']);
 
 export class SettingsCatalog {
     /**
-     * @param {{load?: () => Record<string, any>, root?: ?string}} [opts]
-     *   load — настройки (loadConfig); root — рабочий каталог по умолчанию (LOCAI_TOOLS_ROOT при запуске окна)
+     * @param {{load?: () => Record<string, any>, root?: ?string, profiles?: ?Profiles}} [opts]
+     *   load — настройки (loadConfig); root — рабочий каталог по умолчанию (LOCAI_TOOLS_ROOT при запуске окна);
+     *   profiles — профили (Персонализация): значения по умолчанию и варианты — из профиля свойств
      */
-    constructor({ load = loadConfig, root = null } = {}) {
+    constructor({ load = loadConfig, root = null, profiles = null } = {}) {
         this._load = load;
         this._root = root;
+        this.profiles = profiles;
     }
 
     /**
-     * Настройки по умолчанию и из чего выбирать (файлы читаются заново: их правят руками)
+     * Профиль свойств: свой (есть такой) или базовый
+     * @param {unknown} slug
+     */
+    profileOf(slug) {
+        return typeof slug === 'string' && slug !== BASE_SLUG && this.profiles?.has(slug) ? slug : BASE_SLUG;
+    }
+
+    /**
+     * Настройки агента для профиля (базовый — load(); свой — его собранные файлы поверх)
+     * @param {unknown} slug
+     */
+    config(slug) {
+        const p = this.profileOf(slug);
+        return p === BASE_SLUG || this.profiles === null ? this._load() : this.profiles.config(p, this._load());
+    }
+
+    /**
+     * Настройки по умолчанию и из чего выбирать — из профиля (файлы читаются заново: их правят руками)
+     * @param {unknown} [slug] профиль; нет или не найден — базовый
      * @returns {{defaults: Values, options: Options}}
      */
-    info() {
-        const config = this._load();
+    info(slug = null) {
+        const config = this.config(slug);
+        const raw = readJson(config.config_file) ?? {};
+        const basePrompts = config.prompts_file ? loadPrompts(config.prompts_file) : { prompt: DEFAULT_PROMPT, parts: { ...DEFAULT_PROMPTS } };
         const registry = new ModelRegistry(config.llm_file, config.config_file);
         const models = Object.entries(registry.all()).map(([name, m]) => ({
             name, description: String(m.description ?? ''),
@@ -72,12 +96,13 @@ export class SettingsCatalog {
 
         return {
             defaults: {
-                prompt: DEFAULT_PROMPT,
-                prompts: { ...DEFAULT_PROMPTS },
+                profile: this.profileOf(slug),
+                prompt: basePrompts.prompt,
+                prompts: { ...basePrompts.parts },
                 tools_off: [],
                 model: registry.selected(),
-                vision_model: null,
-                reasoning: null,
+                vision_model: typeof raw.vision_model === 'string' && raw.vision_model !== '' ? raw.vision_model : null,
+                reasoning: typeof raw.reasoning === 'string' && raw.reasoning !== '' ? raw.reasoning : null,
                 docker_profile: defaultProfile,
                 root: this._root ?? config.tools_root ?? process.cwd(),
             },
@@ -94,12 +119,13 @@ export class SettingsCatalog {
      * @returns {Values}
      */
     effective(stored) {
-        const { defaults } = this.info();
+        const { defaults } = this.info(stored?.profile);
         /** @type {Record<string, any>} */
         const out = { ...defaults };
         for (const f of FIELDS) {
             if (stored && Object.hasOwn(stored, f)) out[f] = stored[f];
         }
+        out.profile = defaults.profile; // профиль удалён — базовый
         // части промпта: свои поверх встроенных (неизвестные ключи — отбрасываются)
         out.prompts = { ...defaults.prompts };
         for (const [k, text] of Object.entries(stored?.prompts ?? {})) {
@@ -114,9 +140,10 @@ export class SettingsCatalog {
      * @returns {Record<string, any>}
      */
     clean(values) {
-        const { defaults, options } = this.info();
+        const profile = this.profileOf(values.profile);
+        const { defaults, options } = this.info(profile);
         /** @type {Record<string, any>} */
-        const out = {};
+        const out = profile === BASE_SLUG ? {} : { profile };
 
         const prompt = typeof values.prompt === 'string' ? values.prompt.replace(/\r\n/g, '\n').trim() : '';
         if (prompt !== '' && prompt !== defaults.prompt) out.prompt = prompt;

@@ -989,7 +989,14 @@ body.maximized .icon-restore  { display: block; }
 
 .settings-input:focus { outline: 2px solid rgba(30, 100, 200, 0.35); outline-offset: -1px; }
 
-.settings-prompt { resize: vertical; min-height: 90px; font-family: ui-monospace, monospace; font-size: 13px; }
+.settings-prompt { resize: none; font-size: 13.5px; line-height: 1.45; }
+.tool-desc { resize: none; }
+.settings-confirm {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  margin-top: 8px; padding: 8px 10px; border: 1px solid #f0d9b5; border-radius: 8px; background: #fdf6ea;
+}
+.settings-confirm > span { flex: 1 1 300px; }
+.settings-warn { color: #b05a00; }
 
 .settings-row { display: flex; gap: 8px; align-items: center; }
 
@@ -1212,7 +1219,7 @@ body.maximized .icon-restore  { display: block; }
 .tool-row { padding: 6px 10px 8px; }
 .tool-top { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .tool-name { font-weight: 500; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tool-desc { resize: vertical; font-size: 13px; }
+.tool-desc { font-size: 13px; }
 .tool-toggle { font-size: 12px; color: #777; }
 .tool-details { padding: 8px 10px 10px; border-top: 1px solid var(--border); background: #fbfbfb; border-radius: 0 0 8px 8px; }
 .tool-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin-bottom: 8px; }
@@ -1225,3 +1232,23 @@ body.maximized .icon-restore  { display: block; }
 .tool-param .settings-input { padding: 4px 6px; font-size: 13px; }
 .tool-param-req { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
 .tool-remove { margin-top: 10px; }
+
+/* Подтверждение отправки по Enter */
+.send-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 6px 10px;
+  border: 1px solid #c9d8f0;
+  border-radius: 8px;
+  background: #eef4fd;
+  font-size: 13.5px;
+}
+.send-confirm > span { flex: 1; }
+.btn-sm { padding: 3px 10px; font-size: 13px; }
+.composer textarea { overflow-y: hidden; }
+
+/* подпункты меню панели (Персонализация → Профили) */
+.nav-sub { display: flex; flex-direction: column; padding-left: 26px; }
+.nav-sub-item { font-size: 13.5px; }

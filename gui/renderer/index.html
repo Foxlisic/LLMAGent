@@ -121,9 +121,20 @@
           <button class="nav-item" title="Запланированные задачи">
             <svg class="icon"><use href="#i-clock"/></svg><span class="label">Запланированные задачи</span>
           </button>
-          <button class="nav-item" id="btn-personalization" title="Персонализация">
-            <svg class="icon"><use href="#i-sliders"/></svg><span class="label">Персонализация</span>
-          </button>
+          <!-- Персонализация: пункты выдвигаются по щелчку -->
+          <section class="nav-group collapsible collapsed" id="section-personalization">
+            <div class="nav-group-head">
+              <button class="nav-item" data-toggle aria-expanded="false" title="Персонализация">
+                <svg class="icon"><use href="#i-sliders"/></svg><span class="label">Персонализация</span>
+                <svg class="icon icon-sm chevron nav-chevron"><use href="#i-chevron"/></svg>
+              </button>
+            </div>
+            <div class="collapsible-body nav-tree nav-sub">
+              <button class="nav-item nav-sub-item" id="btn-profiles" title="Профили">
+                <span class="label">Профили</span>
+              </button>
+            </div>
+          </section>
         </nav>
 
         <!-- Архив: свёрнут, пока не нужен -->
@@ -188,6 +199,12 @@
         <div class="composer" id="composer">
           <!-- Картинки к вопросу: «+», вставка из буфера, перетаскивание (images.js) -->
           <div class="attachments" id="attachments" hidden></div>
+          <!-- Enter: сначала спросить, отправлять ли (кнопка мышью — без вопроса) -->
+          <div class="send-confirm" id="send-confirm" role="dialog" aria-label="Отправить сообщение?" hidden>
+            <span>Отправить сообщение?</span>
+            <button type="button" class="btn btn-primary btn-sm" id="send-confirm-yes">Отправить (Enter)</button>
+            <button type="button" class="btn btn-sm" id="send-confirm-no">Писать дальше (Esc)</button>
+          </div>
           <textarea id="composer-input" rows="2" placeholder="Напишите сообщение…"></textarea>
           <div class="composer-row">
             <button class="icon-btn" id="btn-attach" title="Добавить картинку (PNG, JPEG)" aria-label="Добавить картинку">
@@ -258,6 +275,7 @@
   <script src="sidebar.js"></script>
   <script src="settings.js"></script>
   <script src="profiles.js"></script>
+  <script src="ui.js"></script>
   <script src="images.js"></script>
   <script src="renderer.js"></script>
 

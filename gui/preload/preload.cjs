@@ -36,7 +36,7 @@ contextBridge.exposeInMainWorld('api', {
     onDelta: (callback) => subscribe('chat:delta', callback),
     // { chatId, messageId, step } — шаг агента (вызов инструмента и т.п.), новый или обновлённый по step.id
     onStep: (callback) => subscribe('chat:step', callback),
-    // { chatId, messageId, status, error, stats } — ответ завершён
+    // { chatId, messageId, status, error, stats, actions } — ответ завершён; actions — кнопки под ответом (агент)
     onDone: (callback) => subscribe('chat:done', callback),
   },
 
@@ -53,6 +53,12 @@ contextBridge.exposeInMainWorld('api', {
     exportHistory: (id) => ipcRenderer.invoke('chats:export', id),
     showExport: (file) => ipcRenderer.invoke('chats:show-export', file),
     onChanged: (callback) => subscribe('chats:changed', callback),
+  },
+
+  // Автоматизация: агенты из agents/ ({name, title, description, version}); запуск — чат с агентом и папкой проекта
+  agents: {
+    list: () => ipcRenderer.invoke('agents:list'),
+    create: (name, root) => ipcRenderer.invoke('agents:create', name, root),
   },
 
   projects: {

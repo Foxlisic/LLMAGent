@@ -61,6 +61,9 @@ const input = document.getElementById('composer-input');
 const btnSend = document.getElementById('btn-send');
 
 let streamingId = null;         // id ответа открытого чата, который сейчас генерируется
+// События ответа, пришедшие раньше, чем send() получил его id (быстрый ход агента без модели успевает целиком):
+// send() по такому id перечитывает историю
+const orphans = new Set();
 
 // Сырой Markdown ответов, которые сейчас приходят потоком: messageId -> текст.
 // Перерисовка Markdown — не чаще раза в renderIntervalMs (gui_markdown_ms в storage/config.json, по умолчанию
@@ -167,11 +170,37 @@ function renderMessage(m) {
     placeImages(node);
   } else {
     if (m.images?.length) node.append(renderImages(m.images));
-    if (m.content) node.append(el('div', 'message-text', m.content));
+    if (m.content) {
+      // вопрос — тоже Markdown (переводы строк — как набраны)
+      const text = el('div', 'message-text markdown');
+      text.innerHTML = renderMarkdown(m.content, { final: true, breaks: true });
+      node.append(text);
+    }
   }
   setStatus(node, m.status, m.error);
   if (m.stats) setStats(node, m.stats);
+  if (m.actions?.length) setActions(node, m.actions);
   return node;
+}
+
+// ---------- Кнопки агента под ответом (Автоматизация) ----------
+// Видны только у последнего сообщения; щелчок — это сообщение в чат (как будто его набрали и отправили)
+
+function setActions(node, actions) {
+  node.querySelector('.message-actions')?.remove();
+  if (!actions?.length) return;
+  const box = el('div', 'message-actions');
+  for (const a of actions) {
+    const b = el('button', 'btn', a.label);
+    b.type = 'button';
+    b.title = a.text;
+    b.addEventListener('click', () => {
+      if (!streamingId) send(a.text);
+    });
+    box.append(b);
+  }
+  // после статуса (ошибка, «остановлено») — внизу сообщения
+  node.append(box);
 }
 
 // ---------- Шаги агента (G3) ----------
@@ -355,6 +384,7 @@ async function openChat(chatId) {
   renderTimer = null;
   rawText.clear();
   dirty.clear();
+  orphans.clear();
 
   messagesEl.replaceChildren(...data.messages.map(renderMessage));
   const live = data.messages.find((m) => m.status === 'streaming');
@@ -495,18 +525,26 @@ async function start() {
   await openChat(await fallbackChat(saved));
 }
 
-async function send() {
-  const text = input.value.trim();
-  if ((!text && !hasAttachments()) || streamingId || currentChatId === null) return;
+// preset — текст кнопки агента: уходит он, поле ввода и картинки не трогаются
+async function send(preset = null) {
+  const text = preset ?? input.value.trim();
+  const own = preset === null;
+  if ((!text && !(own && hasAttachments())) || streamingId || currentChatId === null) return;
 
   try {
     const chatId = currentChatId;
-    const images = await attachmentData();
+    const images = own ? await attachmentData() : [];
     const { userMessage, assistantMessage } = await chatApi.send(chatId, text, images);
-    clearAttachments();
+    if (own) clearAttachments();
     if (chatId !== currentChatId) return; // пока отправляли, переключились — ответ увидим, вернувшись
-    input.value = '';
-    autosize(input);
+    if (own) {
+      input.value = '';
+      autosize(input);
+    }
+    if (orphans.has(assistantMessage.id)) {
+      await openChat(chatId);
+      return;
+    }
     messagesEl.append(renderMessage(userMessage), renderMessage(assistantMessage));
     streamingId = assistantMessage.id;
     rawText.set(streamingId, '');
@@ -520,7 +558,7 @@ async function send() {
 
 btnSend.addEventListener('click', () => {
   if (streamingId) chatApi.stop(currentChatId);
-  else send();
+  else send(null);
 });
 
 // Enter — спросить «Отправить?» (чтобы недописанное не ушло случайно), ещё Enter — отправить, Esc — писать дальше;
@@ -554,7 +592,7 @@ input.addEventListener('keydown', (e) => {
 
 document.getElementById('send-confirm-yes').addEventListener('click', () => {
   hideSendConfirm(false);
-  send();
+  send(null);
 });
 document.getElementById('send-confirm-no').addEventListener('click', () => hideSendConfirm());
 sendConfirm.addEventListener('keydown', (e) => {
@@ -573,7 +611,10 @@ autosizeOn(input, 3); // до 3 исходных высот, дальше — п
 chatApi.onDelta(({ chatId, messageId, content, reasoning }) => {
   if (chatId !== currentChatId) return;
   const node = findMessage(messageId);
-  if (!node) return;
+  if (!node) {
+    orphans.add(messageId);
+    return;
+  }
   if (reasoning) {
     const details = node.querySelector('.message-reasoning');
     details.hidden = false;
@@ -592,17 +633,22 @@ chatApi.onDelta(({ chatId, messageId, content, reasoning }) => {
 chatApi.onStep(({ chatId, messageId, step }) => {
   if (chatId !== currentChatId) return;
   const node = findMessage(messageId);
-  if (!node) return;
+  if (!node) {
+    orphans.add(messageId);
+    return;
+  }
   upsertStep(node, step);
   afterGrow();
 });
 
-chatApi.onDone(({ chatId, messageId, status, error, stats }) => {
+chatApi.onDone(({ chatId, messageId, status, error, stats, actions }) => {
   if (chatId !== currentChatId) return;
   const node = findMessage(messageId);
+  if (!node) orphans.add(messageId);
   if (node) {
     setStatus(node, status, error);
     if (stats) setStats(node, stats);
+    setActions(node, actions);
   }
   // дорисовать хвост ответа и подсветить все блоки кода
   if (rawText.has(messageId)) {

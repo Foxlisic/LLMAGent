@@ -218,6 +218,26 @@ registration before the agent starts.
   `pandoc_convert`, `sandbox_*`, `show_image`); two asks — survey (entries, 1–3 call paths), write (fixed OVERVIEW
   sections); `unwrap()` strips a ```markdown fence; file + stamp line written by the agent.
 
+### Window runs (Автоматизация, step44)
+
+- DB v6: `chats.agent` (agent name, null — ordinary chat; agent chats are outside projects, `moveChat` refuses),
+  `messages.actions` (JSON `[{label, text}]` — buttons under the answer). Project folder = `settings.root` of the chat.
+- `ChatService.agents()` / `createAgentChat(name, root)` (absolute existing dir; greeting = `agent.greeting()` or
+  title + description + root; actions = `agentOptions()`); `_host(chatId)` — `AgentHost` + `loadAgent()` with ctx:
+  `host.context()` (io, getters `signal`/`onDelta` of the current turn) + config/client from chat settings, `root`,
+  `createSession` (chat prompts / sandbox profile, `toolsOff` = chat ∪ agent, log/onTool → `sinks` → steps).
+  `_dropSession` also closes the host (settings change, delete, shutdown).
+- `generate()` for agent chats: `host.turn(question, out)` instead of `agent.ask`; `say` → own paragraph (and the
+  next model content starts a new paragraph), `log` → note step; result = actions (question choices or options);
+  error / stop → options again. No stats. Images refused.
+- `AgentHost.turn`: answer a pending `io.ask` (resolve) or start `message(text)` (agent without `message()`: only
+  «Запустить» → `welcome()` → `run()`). `_input()` ends the turn early with choices and keeps the agent's promise
+  pending; `close()` rejects it.
+- Renderer: `#section-automation` / `#automation-tree` (`c.agent`), modal `#run-modal` (pickDir), `.message-actions`
+  (only the last message shows them), `send(preset)`. Events that arrive before `chat:send` returns the message id
+  (fast agent turns) are remembered in `orphans` → `send()` reloads history. User messages render as Markdown
+  (`renderMarkdown(text, {final: true, breaks: true})`).
+
 ## Verify edits (full list)
 
 ```bash

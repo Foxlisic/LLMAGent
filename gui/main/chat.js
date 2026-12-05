@@ -15,6 +15,8 @@ import { BASE_SLUG, Profiles } from '../../lib/app/profiles.js';
 import { IMAGE_MAX_COUNT } from './images.js';
 import { describeImage, withImages } from '../../lib/agent/vision.js';
 import { DEFAULT_PROMPTS } from '../../lib/agent/prompts.js';
+import { findAgent, listAgents, loadAgent } from '../../lib/agents/registry.js';
+import { AgentHost } from './agents.js';
 
 const FLUSH_INTERVAL_MS = 500; // как часто сохранять в БД частичный ответ
 const RESULT_PREVIEW = 1000;   // символов результата инструмента в карточке шага
@@ -43,6 +45,7 @@ const AUTO_TITLE_MAX = 60;     // название нового чата — н�
  * @property {?ImageCodec} [codec] проверка и пересборка картинок (main.js — на nativeImage); null — без картинок
  * @property {string} [sessionsDir] куда «Экспорт истории» пишет <chatId>.json (по умолчанию storage/sessions)
  * @property {?Profiles} [profiles] профили (Персонализация); null — только базовый
+ * @property {string} [agentsDir] свои агенты (Автоматизация), по умолчанию agents/ в корне LocAI
  */
 
 /**
@@ -83,6 +86,9 @@ export class ChatService {
         this._baseDir = opts.baseDir ?? ROOT;
         this._codec = opts.codec ?? null;
         this.sessionsDir = opts.sessionsDir ?? path.join(ROOT, 'storage', 'sessions');
+        this.agentsDir = opts.agentsDir ?? path.join(ROOT, 'agents');
+        /** @type {Map<number, Promise<AgentHost>>} агент запуска (Автоматизация) — создаётся при первом обращении */
+        this.hosts = new Map();
         this.catalog = new SettingsCatalog({
             load: this._load, root: opts.root ?? null,
             profiles: opts.profiles === undefined ? new Profiles({ storageDir: path.join(ROOT, 'storage') }) : opts.profiles,
@@ -143,6 +149,80 @@ export class ChatService {
         const chat = this.store.createChat({ projectId, folderId, settings: { ...(parent?.settings ?? {}) } });
         this._changed();
         return chat;
+    }
+
+    // ---------- Автоматизация: запуски агентов из agents/ ----------
+
+    /** Агенты для окна «Новый запуск» */
+    agents() {
+        return listAgents(this.agentsDir).map(({ name, title, description, version }) => ({ name, title, description, version }));
+    }
+
+    /**
+     * Новый запуск агента: чат с agent и рабочим каталогом (root) в свойствах, первое сообщение — приветствие
+     * агента с его кнопками. Свойства — как у нового чата вне проектов (модель, профиль — по умолчанию)
+     * @param {unknown} name
+     * @param {unknown} root полный путь к папке проекта
+     */
+    async createAgentChat(name, root) {
+        const info = findAgent(this.agentsDir, String(name ?? ''));
+        const dir = String(root ?? '').trim();
+        if (dir === '' || !path.isAbsolute(dir)) throw new Error('Укажите полный путь к папке проекта');
+        if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`Нет папки: ${dir}`);
+        const chat = this.store.createChat({
+            title: `${info.name}: ${path.basename(dir) || dir}`, settings: { root: dir }, agent: info.name,
+        });
+        try {
+            const host = await this._host(chat.id);
+            const text = host.greeting() || `**${info.title}**\n\n${info.description}\n\nПроект: \`${dir}\``;
+            this.store.addMessage(chat.id, 'assistant', text, { actions: host.options() });
+        } catch (err) {
+            await this._dropSession(chat.id);
+            this.store.deleteChat(chat.id);
+            throw err;
+        }
+        this._changed();
+        return this.store.requireChat(chat.id);
+    }
+
+    /**
+     * Агент запуска: загрузить из agents/ с контекстом окна. Модель, профиль, промпты, выключенные инструменты,
+     * профиль песочницы — из свойств чата; агент добавляет свои (промпт, toolsOff, root)
+     * @param {number} chatId
+     * @returns {Promise<AgentHost>}
+     */
+    _host(chatId) {
+        let pending = this.hosts.get(chatId);
+        if (pending === undefined) {
+            pending = (async () => {
+                const chat = this.store.requireChat(chatId);
+                if (chat.agent === null) throw new Error('Это не запуск агента');
+                const info = findAgent(this.agentsDir, chat.agent);
+                const values = this.catalog.effective(chat.settings);
+                const { config, client } = this._clientFor(values.model, values.reasoning, values.profile);
+                const host = new AgentHost();
+                /** @type {Omit<import('../../lib/agents/registry.js').AgentContext, 'info'>} */
+                const ctx = Object.assign(host.context(), {
+                    config, client, baseDir: this._baseDir, root: values.root,
+                    /** @param {Omit<import('../../lib/app/session.js').SessionOptions, 'baseDir'>} opts */
+                    createSession: (opts) => createSession(config, client, {
+                        prompts: ownPrompts(values.prompts),
+                        sandboxProfile: values.docker_profile,
+                        ...opts,
+                        root: opts.root ?? values.root,
+                        toolsOff: [...new Set([...(values.tools_off ?? []), ...(opts.toolsOff ?? [])])],
+                        baseDir: this._baseDir,
+                        log: (kind, text) => this.sinks.get(chatId)?.log(kind, text),
+                        onTool: (event) => this.sinks.get(chatId)?.tool(event),
+                    }),
+                });
+                host.attach(await loadAgent(info, ctx));
+                return host;
+            })();
+            pending.catch(() => this.hosts.delete(chatId));
+            this.hosts.set(chatId, pending);
+        }
+        return pending;
     }
 
     /**
@@ -395,6 +475,10 @@ export class ChatService {
         if (session !== undefined) {
             await session.then((s) => s.shutdown(), () => {});
         }
+        // запуск агента: агент (его сеансы, ожидание ответа) — тоже заново
+        const host = this.hosts.get(chatId);
+        this.hosts.delete(chatId);
+        if (host !== undefined) await host.then((h) => h.close(), () => {});
     }
 
     /** Список в окне устарел — окно перечитает tree() */
@@ -414,6 +498,7 @@ export class ChatService {
         if (this.active.has(chatId)) throw new Error('Ответ ещё генерируется');
         const chat = this.store.requireChat(chatId);
         if (images.length > IMAGE_MAX_COUNT) throw new Error(`Не больше ${IMAGE_MAX_COUNT} картинок к сообщению`);
+        if (images.length > 0 && chat.agent !== null) throw new Error('Агенту картинки не передаются');
         if (images.length > 0 && this._codec === null) throw new Error('Картинки здесь не поддерживаются');
         // все картинки пересобираются до записи: одна битая — сообщение не уходит
         const clean = images.map((img) => /** @type {ImageCodec} */ (this._codec).normalize(img.data, img.name));
@@ -458,7 +543,11 @@ export class ChatService {
             content: '', reasoning: '', status: 'streaming', /** @type {?string} */ error: null,
             /** @type {Step[]} */ steps: [], /** @type {?Stats} */ stats: null,
             /** @type {ImageRow[]} картинки ответа (show_image) */ images: [],
+            /** @type {import('./db.js').Action[]} кнопки под ответом (запуск агента) */ actions: [],
         };
+        const agentName = this.store.getChat(chatId)?.agent ?? null;
+        /** @type {?AgentHost} */
+        let host = null;
         const started = performance.now();
         this.live.set(messageId, state);
 
@@ -532,12 +621,35 @@ export class ChatService {
         });
 
         try {
-            const session = await this.session(chatId, [userId, messageId]);
-            const seen = await this._recognize(chatId, images, upsert, controller.signal);
-            const pics = seen.length > 0 && this._modelSees(chatId) ? seen.map((img) => this._agentImage(img)) : [];
-            const response = await session.agent.ask(withImages(question, seen), push, { signal: controller.signal, images: pics });
-            state.status = controller.signal.aborted || response.finishReason === 'stopped' ? 'stopped' : 'done';
-            state.stats = answerStats(response, session.agent, (performance.now() - started) / 1000);
+            if (agentName !== null) {
+                // запуск агента: ход агента пишет в этот ответ; кнопки — варианты его вопроса или его options()
+                host = await this._host(chatId);
+                // сообщение агента — отдельным абзацем; поток модели после него — тоже с нового абзаца
+                let afterSay = false;
+                state.actions = await host.turn(question, {
+                    say: (text) => {
+                        push((state.content !== '' ? '\n\n' : '') + text, '');
+                        afterSay = true;
+                    },
+                    delta: (content, reasoning) => {
+                        if (content !== '' && afterSay) {
+                            content = '\n\n' + content;
+                            afterSay = false;
+                        }
+                        push(content, reasoning);
+                    },
+                    log: (kind, text) => upsert({ id: `n${state.steps.length}`, kind: /** @type {any} */ (kind), text }),
+                    signal: controller.signal,
+                });
+                state.status = controller.signal.aborted ? 'stopped' : 'done';
+            } else {
+                const session = await this.session(chatId, [userId, messageId]);
+                const seen = await this._recognize(chatId, images, upsert, controller.signal);
+                const pics = seen.length > 0 && this._modelSees(chatId) ? seen.map((img) => this._agentImage(img)) : [];
+                const response = await session.agent.ask(withImages(question, seen), push, { signal: controller.signal, images: pics });
+                state.status = controller.signal.aborted || response.finishReason === 'stopped' ? 'stopped' : 'done';
+                state.stats = answerStats(response, session.agent, (performance.now() - started) / 1000);
+            }
         } catch (err) {
             if (controller.signal.aborted) {
                 state.status = 'stopped';
@@ -545,6 +657,8 @@ export class ChatService {
                 state.status = 'error';
                 state.error = describeError(err);
             }
+            // агент закончил с ошибкой или прерван — снова его кнопки
+            if (host !== null && host.waiting === null) state.actions = host.options();
         } finally {
             this.sinks.delete(chatId);
         }
@@ -555,7 +669,7 @@ export class ChatService {
         this.active.delete(chatId);
         // свойства сменились во время ответа — следующий вопрос пойдёт в новый сеанс (песочницы закрываются в фоне)
         if (this.stale.has(chatId)) this._dropSession(chatId).catch(() => {});
-        this.emit('chat:done', { chatId, messageId, status: state.status, error: state.error, stats: state.stats });
+        this.emit('chat:done', { chatId, messageId, status: state.status, error: state.error, stats: state.stats, actions: state.actions });
         this._changed(); // «отвечает» снят
         // отладка: gui_debug_export — история после каждого ответа
         if (this._debugExport()) {
@@ -752,6 +866,8 @@ export class ChatService {
         await Promise.allSettled([...this.running]);
         const sessions = await Promise.allSettled([...this.sessions.values()]);
         await Promise.allSettled(sessions.map((s) => (s.status === 'fulfilled' ? s.value.shutdown() : null)));
+        const hosts = await Promise.allSettled([...this.hosts.values()]);
+        await Promise.allSettled(hosts.map((h) => (h.status === 'fulfilled' ? h.value.close() : null)));
     }
 }
 

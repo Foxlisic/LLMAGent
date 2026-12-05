@@ -1253,3 +1253,47 @@ body.maximized .icon-restore  { display: block; }
 .nav-sub { display: flex; flex-direction: column; padding-left: 26px; }
 .nav-sub-item { font-size: 13.5px; }
 .profiles-body + .settings-actions { margin-top: 18px; }
+
+/* ---------- Автоматизация: окно «Новый запуск агента» ---------- */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.25);
+}
+.modal-backdrop[hidden] { display: none; }
+.modal {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(520px, calc(100vw - 32px));
+  padding: 18px 20px 16px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
+}
+.modal-title { margin: 0 0 8px; font-size: 17px; font-weight: 600; }
+.modal .settings-label { margin-top: 6px; }
+.modal-hint { font-size: 12.5px; color: var(--muted); min-height: 1em; }
+.modal-row { display: flex; gap: 8px; }
+.modal-row .settings-input { flex: 1; min-width: 0; }
+.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.modal .settings-error { margin-top: 4px; }
+
+/* ---------- Кнопки агента под ответом: только у последнего сообщения ---------- */
+.message-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.message:not(:last-child) .message-actions { display: none; }
+.message-actions .btn { border-radius: 16px; padding: 5px 14px; }
+
+/* Сообщение пользователя — тоже Markdown: в «пузыре» без лишних отступов */
+.message-user .message-text.markdown > :first-child { margin-top: 0; }
+.message-user .message-text.markdown > :last-child { margin-bottom: 0; }
+.message-user .message-text.markdown pre { white-space: pre-wrap; }

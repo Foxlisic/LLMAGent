@@ -88,7 +88,7 @@ test('ответ потоком: события в окно, ответ в БД,
     const [, last] = events.findLast(([c]) => c === 'chat:done');
     assert.equal(events.at(-1)?.[0], 'chats:changed', 'после ответа список перечитывается («отвечает» снят)');
     assert.deepEqual({ ...last, stats: undefined },
-        { chatId: 0, messageId: assistantMessage.id, status: 'done', error: null, stats: undefined });
+        { chatId: 0, messageId: assistantMessage.id, status: 'done', error: null, stats: undefined, actions: [] });
     assert.equal(last.stats.finish, 'stop');
     assert.ok(last.stats.context_limit > 0 && last.stats.context_used > 0);
     assert.deepEqual(row.stats, last.stats, 'статистика сохранена в БД');

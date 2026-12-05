@@ -1,6 +1,6 @@
-// ---------- Боковая панель: проекты, папки, чаты ----------
+// ---------- Боковая панель: проекты, папки, чаты, автоматизация ----------
 // Дерево строится из window.api.chats.tree(): «Проекты» (у проекта — папки одного уровня и чаты без папки),
-// «Чаты» (вне проектов), «Архив». Меню «…»: новый чат / папка, свойства, переименовать (прямо в строке),
+// «Чаты» (вне проектов), «Автоматизация» (запуски агентов: чаты с agent, не перетаскиваются), «Архив». Меню «…»: новый чат / папка, свойства, переименовать (прямо в строке),
 // в архив / вернуть, удалить (с подтверждением). Чаты перетаскиваются мышью: в проект, в папку, в «Чаты».
 // Открытие чата — openChat() из renderer.js, свойства — openSettings() из settings.js; после любых изменений
 // main шлёт chats:changed → onTreeChanged().
@@ -10,6 +10,7 @@ const projectsApi = window.api.projects;
 const foldersApi = window.api.folders;
 
 const projectsEl = document.getElementById('projects-tree');
+const automationEl = document.getElementById('automation-tree');
 const treeEl = document.getElementById('tree');
 const archiveTreeEl = document.getElementById('archive-tree');
 const archiveSection = document.getElementById('section-archive');
@@ -92,9 +93,15 @@ function renderTree() {
   // Чаты вне проектов
   const loose = node('ul', 'tree-children tree-root');
   loose.dataset.drop = 'root';
-  for (const c of chatsIn((c) => c.project_id === null && !c.archived)) loose.append(renderChat(c, busy, false));
+  for (const c of chatsIn((c) => c.project_id === null && !c.archived && !c.agent)) loose.append(renderChat(c, busy, false));
   if (loose.childElementCount === 0) loose.append(node('li', 'tree-hint', 'Перетащите чат сюда — вне проектов'));
   treeEl.replaceChildren(loose);
+
+  // Автоматизация: запуски агентов
+  const runs = node('ul', 'tree-children tree-root');
+  for (const c of chatsIn((c) => c.agent && !c.archived)) runs.append(renderChat(c, busy, false, false));
+  if (runs.childElementCount === 0) runs.append(node('li', 'tree-hint', 'Нет запусков — «+» справа от «Автоматизация»'));
+  automationEl.replaceChildren(runs);
 
   // Архив: проекты целиком; папки в архиве из обычных проектов; архивные чаты, чьи проект и папка не в архиве
   const archived = [];
@@ -154,14 +161,14 @@ function renderGroup(kind, item, chats, busy, archived, subgroups = []) {
   return group;
 }
 
-function renderChat(chat, busy, archived) {
+function renderChat(chat, busy, archived, draggable = !chat.agent) {
   const li = node('li');
   const row = node('div', `tree-item tree-chat${busy.has(chat.id) ? ' busy' : ''}`);
   row.tabIndex = 0;
   row.setAttribute('role', 'button');
   row.dataset.chat = chat.id;
-  row.title = chat.title;
-  if (!archived) {
+  row.title = chat.agent ? `${chat.title} — агент ${chat.agent}` : chat.title;
+  if (!archived && draggable) {
     row.draggable = true;
     row.addEventListener('dragstart', (e) => {
       closeMenu();
@@ -442,6 +449,88 @@ document.getElementById('btn-new-chat-3').addEventListener('click', (e) => {
 document.getElementById('btn-new-project').addEventListener('click', (e) => {
   e.stopPropagation();
   newProject();
+});
+
+// ---------- Автоматизация: новый запуск агента ----------
+// Окно: агент из agents/ (выпадающий список) и папка проекта (вручную или «Открыть…»); «Создать» — новый чат
+// агента с его приветствием и кнопками
+
+const runModal = document.getElementById('run-modal');
+const runAgent = document.getElementById('run-agent');
+const runRoot = document.getElementById('run-root');
+const runError = document.getElementById('run-error');
+let runAgents = [];
+
+function runFail(err) {
+  runError.textContent = err ? String(err?.message ?? err).replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : '';
+  runError.hidden = !err;
+}
+
+function showRunDesc() {
+  const a = runAgents.find((x) => x.name === runAgent.value);
+  document.getElementById('run-agent-desc').textContent = a ? a.description : '';
+}
+
+async function openRunModal() {
+  closeMenu();
+  runFail(null);
+  try {
+    runAgents = await window.api.agents.list();
+  } catch (err) {
+    runAgents = [];
+    runFail(err);
+  }
+  runAgent.replaceChildren(...runAgents.map((a) => {
+    const o = node('option', null, a.title.includes(a.name) ? a.title : `${a.title} (${a.name})`);
+    o.value = a.name;
+    return o;
+  }));
+  if (runAgents.length === 0 && runError.hidden) runFail('Агентов нет: папка agents/ пуста');
+  document.getElementById('run-create').disabled = runAgents.length === 0;
+  showRunDesc();
+  runModal.hidden = false;
+  (runRoot.value ? runAgent : runRoot).focus();
+}
+
+function closeRunModal() {
+  runModal.hidden = true;
+}
+
+runAgent.addEventListener('change', showRunDesc);
+runRoot.addEventListener('input', () => runFail(null));
+document.getElementById('run-pick').addEventListener('click', async () => {
+  try {
+    const dir = await window.api.settings.pickDir(runRoot.value.trim() || null);
+    if (dir) runRoot.value = dir;
+  } catch (err) {
+    runFail(err);
+  }
+});
+document.getElementById('run-cancel').addEventListener('click', closeRunModal);
+runModal.addEventListener('mousedown', (e) => {
+  if (e.target === runModal) closeRunModal();
+});
+runModal.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    e.stopPropagation();
+    closeRunModal();
+  }
+});
+document.getElementById('run-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  runFail(null);
+  try {
+    const chat = await window.api.agents.create(runAgent.value, runRoot.value.trim());
+    closeRunModal();
+    await loadTree();
+    await openChat(chat.id);
+  } catch (err) {
+    runFail(err);
+  }
+});
+document.getElementById('btn-new-run').addEventListener('click', (e) => {
+  e.stopPropagation();
+  openRunModal();
 });
 
 chatsApi.onChanged(() => onTreeChanged());

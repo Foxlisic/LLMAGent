@@ -118,9 +118,19 @@
           <button class="nav-item" title="Артефакты">
             <svg class="icon"><use href="#i-layers"/></svg><span class="label">Артефакты</span>
           </button>
-          <button class="nav-item" title="Запланированные задачи">
-            <svg class="icon"><use href="#i-clock"/></svg><span class="label">Запланированные задачи</span>
-          </button>
+          <!-- Автоматизация: запуски своих агентов (agents/) — чаты с агентом и папкой проекта -->
+          <section class="nav-group collapsible" id="section-automation">
+            <div class="nav-group-head">
+              <button class="nav-item" data-toggle aria-expanded="true" title="Автоматизация">
+                <svg class="icon"><use href="#i-clock"/></svg><span class="label">Автоматизация</span>
+                <svg class="icon icon-sm chevron nav-chevron"><use href="#i-chevron"/></svg>
+              </button>
+              <button class="icon-btn icon-btn-sm nav-group-add" id="btn-new-run" title="Новый запуск агента" aria-label="Новый запуск агента">
+                <svg class="icon icon-sm"><use href="#i-plus"/></svg>
+              </button>
+            </div>
+            <div class="collapsible-body tree nav-tree" id="automation-tree"></div>
+          </section>
           <!-- Персонализация: пункты выдвигаются по щелчку -->
           <section class="nav-group collapsible collapsed" id="section-personalization">
             <div class="nav-group-head">
@@ -264,6 +274,26 @@
       </div>
     </section>
   </main>
+
+  <!-- Новый запуск агента (Автоматизация): агент и папка проекта -->
+  <div class="modal-backdrop" id="run-modal" hidden>
+    <form class="modal" id="run-form" role="dialog" aria-labelledby="run-title" autocomplete="off">
+      <h2 class="modal-title" id="run-title">Новый запуск агента</h2>
+      <label class="settings-label" for="run-agent">Агент</label>
+      <select class="settings-input" id="run-agent"></select>
+      <div class="modal-hint" id="run-agent-desc"></div>
+      <label class="settings-label" for="run-root">Папка проекта</label>
+      <div class="modal-row">
+        <input class="settings-input" id="run-root" placeholder="/полный/путь/к/проекту" spellcheck="false">
+        <button type="button" class="btn" id="run-pick">Открыть…</button>
+      </div>
+      <div class="settings-error" id="run-error" hidden></div>
+      <div class="modal-actions">
+        <button type="button" class="btn" id="run-cancel">Отмена</button>
+        <button type="submit" class="btn btn-primary" id="run-create">Создать</button>
+      </div>
+    </form>
+  </div>
 
   <!-- Меню «…» у чата / папки: одно на окно, пункты строит sidebar.js -->
   <div class="menu" id="menu" role="menu" hidden></div>

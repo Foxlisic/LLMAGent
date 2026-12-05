@@ -9,8 +9,8 @@ agents/mindmap/
   …            свои модули (scan.js, prompts.js)
 ```
 
-Запуск — из консоли: `node cli/locai.js agents` (список), `node cli/locai.js agents NAME|N` или `/agents` в диалоге.
-Позже — из окна.
+Запуск — из окна: «Автоматизация» → «+» (агент и папка проекта). Из консоли: `node cli/locai.js agents` (список),
+`node cli/locai.js agents NAME|N` или `/agents` в диалоге.
 
 ## Класс агента
 
@@ -20,17 +20,32 @@ export default class MyAgent {
     async welcome() { … return true; }       // спросить, что нужно; false — отмена
     async run() { … }                        // работа
     async shutdown() { … }                   // необязательно: всегда после run (и при ошибке)
+
+    // для окна (необязательно)
+    greeting() { return '**…**'; }           // первое сообщение запуска (Markdown); нет — название и описание
+    options() { return [{label: 'Сделать X'}, {label: 'Y', text: 'сообщение агенту'}]; }  // кнопки
+    async message(text) { … }                // кнопка (её text) или своё сообщение пользователя
 }
 ```
 
+Консоль: `welcome()` → `run()` → `shutdown()`. Окно: папка проекта уже выбрана (`ctx.root`), агент живёт, пока
+открыт сеанс чата; каждое сообщение — `message(text)`, под ответом — снова кнопки `options()`. Вопрос `io.ask` /
+`io.yes` в окне заканчивает ответ: варианты — кнопками (`io.ask(вопрос, по умолчанию, ['a', 'b'])`, `io.yes` — «Да» /
+«Нет»), работа агента продолжится со следующим сообщением. Агент без `message()` в окне получает одну кнопку
+«Запустить»: `welcome()` (его вопросы — кнопками) → `run()`.
+
 Контекст `ctx` (`lib/agents/registry.js`, `AgentContext`):
 
-- `info` — `{name, title, description, version, dir}`;
-- `io.ask(question, def)`, `io.yes(question, def)` — вопросы пользователю; `io.say(text)` — сообщение;
+- `info` — `{name, title, description, version, dir}`; `root` — папка проекта, если хост её знает (окно), иначе null;
+- `io.ask(question, def, choices)`, `io.yes(question, def)` — вопросы пользователю; `io.say(text)` — сообщение
+  (в окне — Markdown, отдельным абзацем);
   `io.log(kind, text)` — служебная строка;
 - `createSession(opts)` — сеанс агента LocAI (`lib/app/session.js`): `root`, `tools`, `memory`, `sandbox`,
   `toolsOff`, `prompt`, `prompts`… — модель, инструменты, песочница, сжатие контекста — как у чата;
-- `onDelta` — печать потока ответа (размышления и текст), `signal` — прерывание (Ctrl+C);
+  в окне модель, профиль, выключенные инструменты и профиль песочницы — из свойств запуска, `toolsOff` агента —
+  в добавок, вызовы инструментов — шагами ответа;
+- `onDelta` — печать потока ответа (размышления и текст), `signal` — прерывание (Ctrl+C, «Стоп» в окне); в окне они
+  свои у каждого ответа — брать из `ctx` при каждом вызове, не запоминать;
 - `config`, `client`, `baseDir` — настройки, клиент модели, корень LocAI.
 
 Агент сам решает, что писать на диск: модель в сеансе получает только инструменты, которые ей оставили.

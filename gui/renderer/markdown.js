@@ -72,12 +72,13 @@
     }
   });
 
-  // final: ответ закончен (история, конец генерации) — подсветить все блоки кода
-  window.renderMarkdown = (text, { final = false } = {}) => {
+  // final: ответ закончен (история, конец генерации) — подсветить все блоки кода;
+  // breaks: одиночный перевод строки — <br> (сообщения пользователя: как набрал, так и видно)
+  window.renderMarkdown = (text, { final = false, breaks = false } = {}) => {
     finalPass = final;
     let html;
     try {
-      html = marked.parse(text || '');
+      html = marked.parse(text || '', { breaks });
     } finally {
       finalPass = false;
     }

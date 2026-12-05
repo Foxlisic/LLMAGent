@@ -86,6 +86,7 @@ export class AgentsCommand {
             config: this.config,
             client: this.client,
             baseDir: ROOT,
+            root: null,
             onDelta: printer.onDelta,
             signal: controller.signal,
             io: {

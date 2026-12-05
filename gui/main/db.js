@@ -101,6 +101,11 @@ const MIGRATIONS = [
   CREATE INDEX idx_images_message ON images(message_id);
   CREATE INDEX idx_images_chat ON images(chat_id);
   `,
+  // v6: запуски агентов (Автоматизация) — чаты с agent (имя папки в agents/); кнопки под ответом — actions
+  `
+  ALTER TABLE chats ADD COLUMN agent TEXT;
+  ALTER TABLE messages ADD COLUMN actions TEXT NOT NULL DEFAULT '[]';
+  `,
 ];
 
 export const DEFAULT_CHAT_TITLE = 'Новый чат';
@@ -117,11 +122,13 @@ const DEFAULT_SETTINGS = {
 
 /**
  * @typedef {{id: number, chat_id: number, role: string, content: string, reasoning: string, status: string,
- *   error: ?string, model: ?string, created_at: number, steps: object[], stats: ?object}} MessageRow
- *   steps и stats в БД — JSON, наружу отдаются разобранными
+ *   error: ?string, model: ?string, created_at: number, steps: object[], stats: ?object, actions: Action[]}} MessageRow
+ *   steps, stats и actions в БД — JSON, наружу отдаются разобранными
+ * @typedef {{label: string, text: string}} Action кнопка под ответом: щелчок — сообщение text в чат
  * @typedef {Record<string, any>} Settings свойства (только отличия от настроек по умолчанию), см. settings.js
  * @typedef {{id: number, title: string, project_id: ?number, folder_id: ?number, archived: boolean,
- *   settings: Settings, created_at: number, updated_at: number}} ChatRow
+ *   settings: Settings, agent: ?string, created_at: number, updated_at: number}} ChatRow
+ *   agent — запуск агента (Автоматизация): имя агента из agents/; null — обычный чат
  * @typedef {{id: number, title: string, archived: boolean, collapsed: boolean, settings: Settings,
  *   created_at: number, updated_at: number}} ProjectRow
  * @typedef {ProjectRow & {project_id: number}} FolderRow
@@ -175,7 +182,7 @@ export class Store {
     this.q = {
       getChat:       db.prepare('SELECT * FROM chats WHERE id = ?'),
       listChats:     db.prepare('SELECT * FROM chats ORDER BY updated_at DESC, id DESC'),
-      addChat:       db.prepare('INSERT INTO chats (title, project_id, folder_id, settings, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)'),
+      addChat:       db.prepare('INSERT INTO chats (title, project_id, folder_id, settings, agent, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'),
       renameChat:    db.prepare('UPDATE chats SET title = ? WHERE id = ?'),
       archiveChat:   db.prepare('UPDATE chats SET archived = ? WHERE id = ?'),
       moveChat:      db.prepare('UPDATE chats SET project_id = ?, folder_id = ? WHERE id = ?'),
@@ -211,8 +218,9 @@ export class Store {
          VALUES (?, ?, ?, ?, ?, ?)`
       ),
       updateMessage: db.prepare(
-        'UPDATE messages SET content = ?, reasoning = ?, status = ?, error = ?, steps = ?, stats = ? WHERE id = ?'
+        'UPDATE messages SET content = ?, reasoning = ?, status = ?, error = ?, steps = ?, stats = ?, actions = ? WHERE id = ?'
       ),
+      messageActions: db.prepare('UPDATE messages SET actions = ? WHERE id = ?'),
       getSetting:    db.prepare('SELECT value FROM settings WHERE key = ?'),
       setSetting:    db.prepare(
         'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
@@ -248,14 +256,15 @@ export class Store {
   }
 
   /**
-   * @param {{title?: string, projectId?: ?number, folderId?: ?number, settings?: Settings}} [opts]
+   * @param {{title?: string, projectId?: ?number, folderId?: ?number, settings?: Settings, agent?: ?string}} [opts]
+   *   agent — запуск агента: всегда вне проектов
    * @returns {ChatRow}
    */
-  createChat({ title = DEFAULT_CHAT_TITLE, projectId = null, folderId = null, settings = {} } = {}) {
-    const place = this.place(projectId, folderId);
+  createChat({ title = DEFAULT_CHAT_TITLE, projectId = null, folderId = null, settings = {}, agent = null } = {}) {
+    const place = agent === null ? this.place(projectId, folderId) : { projectId: null, folderId: null };
     const now = Date.now();
     const { lastInsertRowid } = this.q.addChat.run(cleanTitle(title), place.projectId, place.folderId,
-      JSON.stringify(settings), now, now);
+      JSON.stringify(settings), agent, now, now);
     return /** @type {ChatRow} */ (this.getChat(Number(lastInsertRowid)));
   }
 
@@ -291,7 +300,7 @@ export class Store {
    * @param {?number} [folderId]
    */
   moveChat(id, projectId, folderId = null) {
-    this.requireChat(id);
+    if (this.requireChat(id).agent !== null) throw new Error('Запуск агента живёт в «Автоматизации» — не переносится');
     const place = this.place(projectId, folderId);
     this.q.moveChat.run(place.projectId, place.folderId, id);
   }
@@ -566,22 +575,25 @@ export class Store {
    * @param {number} chatId
    * @param {string} role
    * @param {string} content
-   * @param {{status?: string, model?: ?string}} [opts]
+   * @param {{status?: string, model?: ?string, actions?: Action[]}} [opts]
    */
-  addMessage(chatId, role, content, { status = 'done', model = null } = {}) {
+  addMessage(chatId, role, content, { status = 'done', model = null, actions = [] } = {}) {
     const now = Date.now();
     const { lastInsertRowid } = this.q.addMessage.run(chatId, role, content, status, model, now);
     this.q.touchChat.run(now, chatId);
-    return this.getMessage(Number(lastInsertRowid));
+    const id = Number(lastInsertRowid);
+    if (actions.length > 0) this.q.messageActions.run(JSON.stringify(actions), id);
+    return this.getMessage(id);
   }
 
   /**
    * @param {number} id
-   * @param {{content: string, reasoning: string, status: string, error?: ?string, steps?: object[], stats?: ?object}} fields
+   * @param {{content: string, reasoning: string, status: string, error?: ?string, steps?: object[], stats?: ?object,
+   *   actions?: Action[]}} fields
    */
-  updateMessage(id, { content, reasoning, status, error = null, steps = [], stats = null }) {
+  updateMessage(id, { content, reasoning, status, error = null, steps = [], stats = null, actions = [] }) {
     this.q.updateMessage.run(content, reasoning, status, error, JSON.stringify(steps),
-      stats === null ? null : JSON.stringify(stats), id);
+      stats === null ? null : JSON.stringify(stats), JSON.stringify(actions), id);
   }
 
   // ---------- Настройки ----------
@@ -611,7 +623,9 @@ export class Store {
  * @returns {MessageRow}
  */
 function decode(row) {
-  return /** @type {MessageRow} */ ({ ...row, steps: parse(row.steps, []), stats: parse(row.stats, null) });
+  return /** @type {MessageRow} */ ({
+    ...row, steps: parse(row.steps, []), stats: parse(row.stats, null), actions: parse(row.actions, []),
+  });
 }
 
 /**
@@ -642,7 +656,7 @@ export function cleanTitle(title) {
 function chatRow(row) {
   return /** @type {ChatRow} */ ({
     ...row, project_id: row.project_id ?? null, folder_id: row.folder_id ?? null, archived: Boolean(row.archived),
-    settings: parse(row.settings, {}),
+    settings: parse(row.settings, {}), agent: row.agent ?? null,
   });
 }
 

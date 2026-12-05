@@ -145,6 +145,9 @@ ipcMain.handle('chats:show-export', (_event, file) => {
   const full = path.resolve(String(file ?? ''));
   if (dir && full.startsWith(path.resolve(dir) + path.sep) && fs.existsSync(full)) shell.showItemInFolder(full);
 });
+// Автоматизация: свои агенты (agents/) и их запуски — чаты с агентом
+ipcMain.handle('agents:list', () => chat?.agents());
+ipcMain.handle('agents:create', (_event, name, root) => chat?.createAgentChat(name, root));
 ipcMain.handle('projects:create', (_event, title) => chat?.createProject(title ?? undefined));
 ipcMain.handle('projects:rename', (_event, id, title) => chat?.renameProject(Number(id), title));
 ipcMain.handle('projects:archive', (_event, id, archived) => chat?.archiveProject(Number(id), Boolean(archived)));

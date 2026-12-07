@@ -895,14 +895,18 @@ export function restorable(messages, exclude) {
 /**
  * Настройки окна (gui_* из storage/config.json). config.json с ошибкой — значения по умолчанию: окно должно
  * открыться, а ошибку настроек покажет первый же ответ чата.
- * @param {() => {gui: {markdown_ms: number}}} [load]
- * @returns {{markdown_ms: number}}
+ * @param {() => {gui: {markdown_ms: number, maximized: boolean}}} [load]
+ * @returns {{markdown_ms: number, maximized: boolean}}
  */
 export function uiSettings(load = loadConfig) {
     try {
-        return { markdown_ms: load().gui.markdown_ms };
+        const gui = load().gui;
+        return { markdown_ms: gui.markdown_ms, maximized: gui.maximized };
     } catch {
-        return { markdown_ms: /** @type {number} */ (SETTINGS.gui_markdown_ms.default) };
+        return {
+            markdown_ms: /** @type {number} */ (SETTINGS.gui_markdown_ms.default),
+            maximized: /** @type {boolean} */ (SETTINGS.gui_maximized.default),
+        };
     }
 }
 

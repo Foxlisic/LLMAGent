@@ -33,6 +33,8 @@ function broadcast(channel, payload) {
 }
 
 function createWindow() {
+  // gui_maximized (storage/config.json): окно сразу во весь экран; кнопка в заголовке умеет свернуть обратно
+  const maximized = uiSettings().maximized;
   const win = new BrowserWindow({
     width: 1440,
     height: 800,
@@ -49,7 +51,10 @@ function createWindow() {
     },
   });
 
-  win.once('ready-to-show', () => win.show());
+  win.once('ready-to-show', () => {
+    if (maximized) win.maximize();
+    win.show();
+  });
 
   // Сообщаем окну о смене состояния, чтобы кнопка меняла иконку
   win.on('maximize', () => win.webContents.send('window:maximized-changed', true));

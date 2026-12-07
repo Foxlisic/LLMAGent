@@ -2,6 +2,27 @@
 
 # Правило
 
+
+## 2026-12-06 — Окно сразу раскрыто на весь экран (`gui_maximized`)
+
+По просьбе: при открытии окна оно автоматически разворачивается на весь экран.
+
+- `config.js` — новая настройка `gui_maximized` (boolean, по умолчанию `true`): «при открытии сразу развернуть на
+  весь экран (`false` — обычное окно 1440×800)»; в `loadConfig()` вошло в `gui.maximized`.
+- `storage/config.json` — `"gui_maximized": true` (после `gui_markdown_ms`: тест порядка ключей в
+  `spec/config.test.js`).
+- `gui/main/chat.js` — `uiSettings()` возвращает `{ markdown_ms, maximized }`; при битом `config.json` —
+  `maximized` из `SETTINGS` (окно всё равно открывается).
+- `gui/main/main.js` — `createWindow()` читает `uiSettings()` один раз: при `maximized` окно создаётся с
+  `show: false` и разворачивается на `ready-to-show` перед `show()` (без прыжка геометрии); иначе как раньше.
+  Кнопка «Развернуть/Восстановить» в заголовке работает как прежде — `window:maximized-changed` informs renderer.
+- `gui/preload/preload.cjs` — комментарий к `uiSettings` про `{ markdown_ms, maximized }`.
+- `spec/gui-chat.test.js` — тест `uiSettings` проверяет обе поля и значения по умолчанию при битом config.json.
+- `README.md` (§ окна) и `INTERNALS.md` (раздел GUI) — описание настройки.
+
+Проверено в песочнице (network bridge, `npm ci`): `npm run check` — tsc чисто, 189/189 тестов, golden не
+трогали (`gui_*` в эталонах не встречаются). Окно Electron в песочнице не запускается (нет X) — визуально не
+проверялось.
 После любой правки файлов проекта — запись в раздел текущей даты через `memory_update`
 (`file=JOURNAL.md`, `mode=prepend`; нет раздела даты — `mode=create` перед последней датой).
 Запись короткая; подробности шага (что, зачем, решения, проверка) — отдельным файлом в `doc/stepNN-….md`.

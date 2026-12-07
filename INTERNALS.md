@@ -184,7 +184,8 @@ registration before the agent starts.
 - `gui/renderer/` — StrataChat layout (change its look only on request). UI rules from the user: **no UI
   animations** (sidebar, scrolling, chevrons — instant; only the streaming text and its cursor are live);
   Markdown re-render ≤ every `renderIntervalMs` (config `gui_markdown_ms`, default 200, read once per window via
-  IPC `app:ui-settings` → `uiSettings()` in `chat.js`; broken config.json → default); reasoning/agent steps are
+  IPC `app:ui-settings` → `uiSettings()` in `chat.js`; broken config.json → default). `gui_maximized` (default true) is
+  read in `createWindow()` (`gui/main/main.js`) and applied as `win.maximize()` before `win.show()`; reasoning/agent steps are
   appended at once (reasoning into one text node). Auto-scroll: `follow` flag — off when the user moves the list
   up (`scrollTop` decreased), on at the very bottom (gap ≤ 2px) or by `scrollToBottom()`; growth handlers call
   `afterGrow()`, at most once per animation frame (no layout read per token). Earlier a per-chunk «< 40px from

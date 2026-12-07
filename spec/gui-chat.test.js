@@ -456,9 +456,10 @@ test('чаты: написали в архивный — он возвращае
     assert.equal(store.getChat(c.id)?.title, 'Песочница');
 });
 
-test('uiSettings: gui_markdown_ms из config.json; config.json с ошибкой — по умолчанию', () => {
-    assert.deepEqual(uiSettings(() => ({ gui: { markdown_ms: 100 } })), { markdown_ms: 100 });
-    assert.deepEqual(uiSettings(() => { throw new Error('битый JSON'); }), { markdown_ms: 200 });
+test('uiSettings: gui_markdown_ms и gui_maximized из config.json; config.json с ошибкой — по умолчанию', () => {
+    assert.deepEqual(uiSettings(() => ({ gui: { markdown_ms: 100, maximized: false } })), { markdown_ms: 100, maximized: false });
+    assert.deepEqual(uiSettings(() => ({ gui: { markdown_ms: 200, maximized: true } })), { markdown_ms: 200, maximized: true });
+    assert.deepEqual(uiSettings(() => { throw new Error('битый JSON'); }), { markdown_ms: 200, maximized: true });
 });
 
 test('restorable: только пары вопрос → непустой ответ, без исключённых и ошибочных', () => {

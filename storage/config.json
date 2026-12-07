@@ -39,5 +39,6 @@
     "pandoc_timeout": 60,
     "pandoc_max_files": 10,
     "gui_debug_export": false,
-    "gui_markdown_ms": 200
+    "gui_markdown_ms": 200,
+    "gui_maximized": true
 }

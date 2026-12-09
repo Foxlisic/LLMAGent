@@ -127,6 +127,11 @@ sandbox-cleanup: ## удалить осиротевшие песочницы (о
 pandoc-check: ## готов ли pandoc_convert: режим, образ, версии pandoc и PDF-движка, стили, форматы
 	$(CHAT) pandoc check
 
+# --- инструменты (tools/) -------------------------------------------------------
+.PHONY: lens
+lens: ## нарисовать кадр стеклянного шара: make lens [W=1100] [H=760] [IOR=1.52] [CELL=0.25] [SAMPLES=3] [OUT=tools/lens/out/lens.png]
+	node tools/lens/lens.js --width=$(if $(W),$(W),1100) --height=$(if $(H),$(H),760) --ior=$(if $(IOR),$(IOR),1.52) --cell=$(if $(CELL),$(CELL),0.25) --samples=$(if $(SAMPLES),$(SAMPLES),3) --out=$(if $(OUT),$(OUT),tools/lens/out/lens.png)$(if $(XOR), --xor-only,)
+
 # --- тесты и проверка -----------------------------------------------------------
 .PHONY: install check golden test test-list test-chat all
 install: ## зависимости: npm ci (нужен Node.js 22+)

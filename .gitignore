@@ -6,3 +6,4 @@ node_modules/
 gui/renderer/vendor/
 storage/db/
 storage/sessions/
+tools/lens/out/

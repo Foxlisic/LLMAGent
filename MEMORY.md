@@ -26,7 +26,6 @@ Until 2026-12-04 the agent was PHP (history: `doc/step19…step28`).
 | `lib/agents/registry.js`, `cli/agents-command.js` | custom agents: `agents/*/agent.json` list / pick / load (`AgentContext`: io, createSession, onDelta, signal, root) / run; `agentOptions()` buttons; CLI `agents [NAME|N]` and REPL `/agents` |
 | `gui/main/agents.js` | window runs of agents (Автоматизация): `AgentHost` per agent chat — turn(text) → agent `message()`; `io.ask/yes` ends the answer with buttons, agent waits for the next message |
 | `agents/<name>/` | custom agents (`agents/README.md`); `mindmap/` — `scan.js` (facts without model), `prompts.js`, `index.js` → `OVERVIEW.md` in the chosen project |
-| `tools/lens/lens.js` | standalone raytracing script (glass ball on a XOR floor, no deps): `make lens [W= H= IOR= CELL= SAMPLES= XOR=1]`; tests `spec/lens.test.js`; `tools/**/*.js` is in `jsconfig.json` |
 | `cli/{tools,sandbox,pandoc,test}-command.js`, `cli/output.js` | subcommands; console output helpers |
 | `lib/app/session.js` | `createSession()` — agent + memory + tools + pandoc + sandbox, shared by CLI and GUI (order = prompt text) |
 | `gui/main/{main,chat,db}.js` | Electron window + IPC (ESM) / chat on the agent, agent steps → `steps` + `stats` (`chat:step`) / SQLite projects + folders + chats (`storage/db/agent-ask.db`, v4) |

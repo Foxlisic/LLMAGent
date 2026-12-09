@@ -39,6 +39,7 @@
 | 43 | [step43-agents-mindmap.md](step43-agents-mindmap.md) | Свои агенты `agents/` (консоль: `/agents`, `agents NAME`), агент mindmap → OVERVIEW.md; разделитель на странице профилей |
 | 44 | [step44-gui-automation.md](step44-gui-automation.md) | «Автоматизация» в окне: запуски агентов (окно создания, кнопки агента), mindmap в окне; Markdown в сообщениях пользователя |
 | 45 | [step45-gui-chat-root.md](step45-gui-chat-root.md) | Рабочая папка чата справа в шапке (серым), щелчок — выбор другой папки |
+| 46 | [step46-lens-out.md](step46-lens-out.md) | `tools/lens` вынесен из LocAI в отдельный проект lens |
 
 ## Шаблон
 

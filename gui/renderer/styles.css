@@ -548,6 +548,34 @@ body.maximized .icon-restore  { display: block; }
 
 .crumb-current:hover { background: var(--hover); }
 
+/* Рабочая папка чата — справа в шапке, серым; длинный путь сокращается слева («…/work/project») */
+.chat-root {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 50%;
+  margin-left: auto;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.chat-root[hidden] { display: none; }
+.chat-root:hover { background: var(--hover); color: var(--text); }
+.chat-root .icon { flex: 0 0 auto; }
+.chat-root-path {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
+}
+
 .chat-scroll {
   flex: 1;
   overflow-y: auto;

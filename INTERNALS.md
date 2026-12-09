@@ -219,6 +219,13 @@ registration before the agent starts.
   `pandoc_convert`, `sandbox_*`, `show_image`); two asks — survey (entries, 1–3 call paths), write (fixed OVERVIEW
   sections); `unwrap()` strips a ```markdown fence; file + stamp line written by the agent.
 
+### Chat working folder in the header (step45)
+
+- `#chat-root` (right side of `.chat-header`): `showRoot(s)` from `updateModelName()` — the same `settings:get` call,
+  so it refreshes on chat open, `chats:changed` and model menu saves. Path in an rtl span wrapped in LRM marks →
+  ellipsis on the left. Click → `settings.pickDir(root)` → `settings.save('chat', id, {...values, root})`
+  (`SettingsCatalog.clean` validates the folder; session becomes stale / is dropped as for any settings change).
+
 ### Window runs (Автоматизация, step44)
 
 - DB v6: `chats.agent` (agent name, null — ordinary chat; agent chats are outside projects, `moveChat` refuses),

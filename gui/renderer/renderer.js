@@ -427,11 +427,51 @@ async function updateModelName() {
   try {
     const s = await window.api.settings.get('chat', currentChatId);
     const level = effectiveReasoning(s);
-    if (seq === modelSeq) label.textContent = level === null ? s.values.model : `${s.values.model} · ${level}`;
+    if (seq !== modelSeq) return;
+    label.textContent = level === null ? s.values.model : `${s.values.model} · ${level}`;
+    showRoot(s);
   } catch {
-    if (seq === modelSeq) label.textContent = 'Модель';
+    if (seq === modelSeq) {
+      label.textContent = 'Модель';
+      showRoot(null);
+    }
   }
 }
+
+// ---------- Рабочая папка чата (справа в шапке) ----------
+// Всегда на виду, чтобы новый чат не работал молча в чужом проекте. Щелчок — окно выбора папки, выбранная
+// сохраняется в свойства чата (root); со следующего вопроса агент работает в ней
+
+function showRoot(s) {
+  const btn = document.getElementById('chat-root');
+  if (!s) {
+    btn.hidden = true;
+    return;
+  }
+  const root = s.values.root;
+  const own = s.own.includes('root');
+  // направление rtl — чтобы многоточие было слева; LRM по краям — чтобы слэши остались на месте
+  document.getElementById('chat-root-path').textContent = `\u200E${root}\u200E`;
+  btn.title = `Рабочая папка: ${root}${own ? '' : ' (унаследована)'}\nЩелчок — выбрать другую`;
+  btn.dataset.root = root;
+  btn.hidden = false;
+}
+
+async function pickRoot() {
+  const chatId = currentChatId;
+  if (chatId === null) return;
+  try {
+    const s = await window.api.settings.get('chat', chatId);
+    const dir = await window.api.settings.pickDir(s.values.root);
+    if (!dir || dir === s.values.root) return;
+    await window.api.settings.save('chat', chatId, { ...s.values, root: dir });
+  } catch (err) {
+    console.error(err);
+  }
+  if (chatId === currentChatId) updateModelName();
+}
+
+document.getElementById('chat-root').addEventListener('click', pickRoot);
 
 async function openModelMenu(anchor) {
   const chatId = currentChatId;

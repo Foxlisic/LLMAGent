@@ -10,9 +10,10 @@
     "max_tool_steps": 0,
     "context_notice": true,
     "compact_tool_chars": 2000,
-    "chat_fold_at": 0.6,
-    "chat_fold_to": 0.3,
-    "chat_keep_turns": 2,
+    "chat_fold_at": 0.7,
+    "chat_fold_to": 0.4,
+    "chat_keep_turns": 1,
+    "chat_keep_steps": 4,
     "chat_image_turns": 3,
     "chat_fold_llm": true,
     "allowed_commands": [

@@ -12,10 +12,10 @@
 - Окно: панель «Контекст» справа от боковой панели — лента блоков по сообщениям (#N, цвет по виду, высота по
   токенам), порог, занято по видам, время ответа, токены последнего ответа и сеанса (`BaseAgent.contextMap()`,
   `onContext`, событие `chat:context`, `gui/renderer/context.js`).
-- `storage/config.json`: новые значения `chat_fold_at` 0.7, `chat_fold_to` 0.4, `chat_keep_turns` 1 и ключ
-  `chat_keep_steps` 4 — вписать руками (архив был без `storage/`).
-- Проверено: `tsc` чисто; `npm test` — новых падений нет, 6 новых тестов проходят (34 падения — те же, что до правок:
-  `storage/` восстановлена для прогона приблизительно); панель — в Chrome с заглушкой API и картой настоящего агента.
+- `storage/config.json`: `chat_fold_at` 0.7, `chat_fold_to` 0.4, `chat_keep_turns` 1, новый `chat_keep_steps` 4;
+  `storage/tool.json`: описание `note` — про порог (эталоны `tools-api`, `agent-system` пересняты, diff — только это).
+- Проверено: `tsc` чисто; `npm test` 195/195 (до правок 189/189); панель — в Chrome с заглушкой API и картой
+  настоящего агента (Electron в среде не скачивается).
   Подробно: `doc/step47-context-fold-panel.md`.
 
 ### Dockerfile: `poppler-utils` для растеризации PDF → JPG/PNG (пока только образ)

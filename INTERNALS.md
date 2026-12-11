@@ -16,9 +16,14 @@ when you change the corresponding part. Values here may lag behind the code — 
   intact; the archive keeps originals) + `CONTEXT_HINT` in the system prompt · `tools_root` =
   `LOCAI_TOOLS_ROOT` | `process.cwd()`, `--root` overrides. Unknown key / wrong type → startup error listing all
   problems. Flat `pandoc_*` keys in JSON → nested `pandoc` in `loadConfig()`; `"model"` belongs to `ModelRegistry`.
-- Context: `chat_fold_at` 0.6 / `chat_fold_to` 0.3 of the limit, `chat_keep_turns` 2, `chat_fold_llm` true
-  (`ChatFolder`: `INDEX_MAX_LINES` 60, `NOTES_MAX_CHARS` 3000, `SUMMARY_MAX_CHARS` 2500, `TRANSCRIPT_MAX_CHARS`
-  16000; `base-agent.js` `READ_CHUNK` 6000) · `compact_tool_chars` 2000 (0 = off; `compactor.js` `ARG_MAX_CHARS` 300)
+- Context (step 47): `chat_fold_at` 0.7 / `chat_fold_to` 0.4 of the limit, `chat_keep_turns` 1, `chat_keep_steps` 4,
+  `chat_fold_llm` true. Below `at` nothing is removed; above it `_shrink()`: `compact()` of seen results except the
+  last `keep_steps` steps of the turn → `_fold()` old turns → `_foldSteps()` early steps of the current turn, each
+  only while `contextUsed() > to·limit`. The steps summary (`STEPS_MARKER`) is appended to the turn's question in
+  `messages()`, baked into history by `_bakeSteps()` at the next `ask()` (`foldedNotes` → turn summary notes).
+  `at` = 0 → old mode: `compact()` before every request. (`ChatFolder`: `INDEX_MAX_LINES` 60, `NOTES_MAX_CHARS` 3000,
+  `SUMMARY_MAX_CHARS` 2500, `TRANSCRIPT_MAX_CHARS` 16000; `base-agent.js` `READ_CHUNK` 6000) · `compact_tool_chars`
+  2000 (0 = off; `compactor.js` `ARG_MAX_CHARS` 300)
   · `base-agent.js`: `TOOL_RESERVE_TOKENS` 2000, `charsPerToken` 3.0 calibrated 1.5…6.0 by `usage.prompt_tokens`,
   `LIMIT_NOTES` = "tools are closed" text for `steps`/`context` limits.
 - Memory: `memory_file` `MEMORY.md`, `memory_max_bytes` 32768 (0 = off; also the `memory_update` cap for
@@ -117,6 +122,14 @@ registration before the agent starts.
   modules (exported). Overrides: `BaseAgent.setPrompts()` (memory header/footer, tools, context, folder's
   summarize prompt), `ToolRunner.setPrompts()` (handler hints by `hintKey` — 4th arg of `addHandler`). The session
   gets only parts that differ from built-ins, so without own texts the system prompt is byte-identical (goldens).
+- Context panel (step 47): `BaseAgent.contextMap()` → blocks `system|summary|user|call|result|answer` (id, label,
+  tokens = JSON length / `charsPerToken`, + image tokens; `compacted` for stubs) + `limit/window/used/fold_at/fold_to/
+  chars_per_token` + `totals` (requests incl. summary requests, prompt/completion tokens, model seconds);
+  `onContext(cb)` before every request, after the answer and after a rollback. `ChatService`: `contexts` (last map per
+  chat, dropped with the session), `startedAt`, `context(chatId)` → `{map, busySince}` (no session → `map: null`, no
+  session is opened), event `chat:context`. Renderer `context.js` (`ctxPanel`, before `renderer.js`): scale = max(limit,
+  sum), blocks ≥ 3 px (big ones shrink to keep the fill end), labels ≥ 14 px, live reasoning/answer from `chat:delta`
+  (chars / `chars_per_token`, reset by each map); `localStorage` `agentAsk.contextPanel`; hidden with `.chat[hidden]`.
 - Images (step 38): DB v5 `images` (BLOB of the re-encoded PNG, `description`, `status` pending|done|error|skipped,
   FK to chat and message, cascade). `gui/main/images.js` `createCodec(nativeImage)`: magic bytes PNG/JPEG only,
   ≤ 20 MB, decode → resize to ≤ 1568 px → `toPNG()` (drops metadata and trailing data); tests use a fake nativeImage.

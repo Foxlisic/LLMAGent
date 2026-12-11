@@ -701,3 +701,29 @@ test('storage/prompts.json: базовые промпты поверх встр�
     fs.writeFileSync(file, JSON.stringify({ parts: { nope: 'x' } }));
     assert.throws(() => loadPrompts(file), /нет части «nope»/);
 });
+
+test('панель контекста: chat:context перед каждым запросом и после ответа; context() — последняя карта и начало ответа', async (t) => {
+    const { chat, events, done } = setup(t);
+    llm.queue.length = 0; // свои сценарии ответов, без остатков от других тестов
+    assert.deepEqual(await chat.context(0), { map: null, busySince: null }, 'сеанса нет — карты нет, сеанс не открывается');
+    assert.equal(chat.sessions.size, 0);
+    llm.push(call('c1', 'read_file', { path: 'hello.txt' }), { sse: [delta({ content: 'Готово' }, 'stop')] });
+    const { assistantMessage } = chat.send(0, 'что в hello.txt?');
+    await done(assistantMessage.id);
+    const maps = events.filter(([c, p]) => c === 'chat:context' && p.chatId === 0).map(([, p]) => p.map);
+    assert.equal(maps.length, 3, 'два запроса к модели + после ответа');
+    assert.deepEqual(maps[0].blocks.map((b) => b.kind), ['system', 'user']);
+    assert.deepEqual(maps.at(-1).blocks.map((b) => b.kind), ['system', 'user', 'call', 'result', 'answer']);
+    assert.match(maps.at(-1).blocks[2].label, /^#2 вызов read_file$/);
+    assert.ok(maps.at(-1).totals.requests === 2 && maps.at(-1).limit > 0);
+    const ctx = await chat.context(0);
+    assert.deepEqual(ctx.map, maps.at(-1));
+    assert.equal(ctx.busySince, null, 'ответ закончен — таймера нет');
+    // ответ идёт — начало ответа для таймера панели
+    llm.push({ hang: true });
+    const second = chat.send(0, 'ещё');
+    await new Promise((r) => setTimeout(r, 50));
+    assert.ok(typeof (await chat.context(0)).busySince === 'number');
+    chat.stop(0);
+    await done(second.assistantMessage.id);
+});

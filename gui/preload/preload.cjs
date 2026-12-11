@@ -31,6 +31,10 @@ contextBridge.exposeInMainWorld('api', {
     // { chatId, messageId, image } — картинка к ответу (show_image)
     onAttach: (callback) => subscribe('chat:attach', callback),
     stop: (chatId) => ipcRenderer.send('chat:stop', chatId),
+    // панель контекста: { map, busySince } — карта контекста чата (map: null — сеанса ещё нет)
+    context: (chatId) => ipcRenderer.invoke('chat:context', chatId),
+    // { chatId, map } — контекст изменился (перед каждым запросом к модели и после ответа)
+    onContext: (callback) => subscribe('chat:context', callback),
 
     // { chatId, messageId, content, reasoning } — очередной кусок ответа
     onDelta: (callback) => subscribe('chat:delta', callback),

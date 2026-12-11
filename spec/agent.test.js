@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { loadConfig } from '../config.js';
-import { ChatAgent, ChatFolder, ProjectMemory, STUB_PREFIX, compact, guardLimitAnswer } from '../lib/agent/index.js';
+import { ChatAgent, ChatFolder, ProjectMemory, STEPS_MARKER, STUB_PREFIX, compact, guardLimitAnswer } from '../lib/agent/index.js';
 import { Client, Response } from '../lib/llm/index.js';
 import { DocTools, MemoryTools, ToolRegistry, ToolRunner } from '../lib/tools/index.js';
 import { completion, delta, startMockLlm } from './helpers/mock-llm.js';
@@ -19,7 +19,7 @@ before(async () => {
 after(() => llm.close());
 
 /** Проект с файлами и агент с инструментами над ним */
-function setup(t, { stream = false, folding = 0, context = 128000 } = {}) {
+function setup(t, { stream = false, folding = 0, context = 128000, to = 0.3, keepTurns = 2, keepSteps = 4, maxSteps = 4 } = {}) {
     const root = fs.realpathSync(tmpDir(t));
     fs.writeFileSync(path.join(root, 'a.txt'), 'строка\n'.repeat(500));
     fs.writeFileSync(path.join(root, 'MEMORY.md'), '# Память\n\nКарта проекта.\n');
@@ -27,8 +27,8 @@ function setup(t, { stream = false, folding = 0, context = 128000 } = {}) {
     new DocTools(runner.root()).register(runner);
     new MemoryTools(runner.root()).register(runner);
     const agent = new ChatAgent(new Client({ base_url: llm.url, model: 'm', stream }))
-        .setContext(context, 0.8).setCompaction(2000).setFolding(folding, 0.3, 2, true)
-        .useMemory(ProjectMemory.load(root)).useTools(runner, 4);
+        .setContext(context, 0.8).setCompaction(2000).setFolding(folding, to, keepTurns, true, keepSteps)
+        .useMemory(ProjectMemory.load(root)).useTools(runner, maxSteps);
     const tools = [];
     const notices = [];
     agent.onTool((n, a, r) => tools.push([n, a, r])).onNotice((x) => notices.push(x));
@@ -346,4 +346,134 @@ test('read_image: картинка — следующим сообщением �
     const blind = new ImageTools(agent, { source: { get: () => stored }, sees: false });
     assert.match(blind.read({ id: '7' }), /не понимает картинки — доступно только описание\.\nРаспознано раньше:\nКот\./);
     assert.throws(() => new ImageTools(agent, { source: { get: () => null }, sees: true }).read({ id: '3' }), (e) => e instanceof ToolFailure && /Нет картинки #3/.test(e.message));
+});
+
+// ---------- step47: сжатие по порогу, сворачивание шагов внутри хода ----------
+
+/** Роли подряд не повторяются, у каждого результата — свой вызов в предыдущем сообщении модели */
+function assertWellFormed(messages) {
+    for (let i = 2; i < messages.length; i++) {
+        const [prev, m] = [messages[i - 1], messages[i]];
+        if (m.role === 'user' || m.role === 'assistant') assert.notEqual(prev.role, m.role, `две ${m.role} подряд (${i})`);
+        if (m.role === 'tool') {
+            let j = i - 1;
+            while (messages[j].role === 'tool') j--;
+            assert.ok(messages[j].tool_calls?.some((c) => c.id === m.tool_call_id), `у результата ${m.tool_call_id} нет вызова`);
+        }
+    }
+}
+
+test('порог: пока контекст свободен, большие результаты остаются целиком', async (t) => {
+    const { agent, notices } = setup(t, { folding: 0.7, to: 0.4, keepTurns: 1 });
+    llm.push(callsReply(toolCall('r1', 'read_file', { path: 'a.txt' })), callsReply(toolCall('r2', 'count_lines', { path: 'a.txt' })),
+        { json: completion('готово') }, { json: completion('ещё') });
+    const from = llm.requests.length;
+    await agent.ask('прочитай a.txt');
+    await agent.ask('дальше');
+    const last = bodies(from).at(-1);
+    const read = last.messages.find((m) => m.role === 'tool' && m.tool_call_id === 'r1');
+    assert.ok(read.content.startsWith('строка\nстрока'), 'результат не заменён пометкой');
+    assert.equal(agent.compactedChars(), 0);
+    assert.deepEqual(notices, []);
+    assert.match(last.messages[0].content, /Пока контекст свободен, результаты инструментов остаются в нём целиком\. Когда он заполнится до 70% лимита/);
+});
+
+/** Один длинный ход: n чтений a.txt подряд, потом ответ. Итог сводки — от имитации модели */
+async function longTurn(t, n, opts = {}) {
+    const ctx = setup(t, { folding: 0.7, to: 0.4, keepTurns: 1, keepSteps: 2, context: 12000, maxSteps: 0, ...opts });
+    const summaries = [];
+    llm.route = (body) => (isSummary(body) ? (summaries.push(body), { json: completion(`ИТОГ ${summaries.length}: читали a.txt.`) }) : null);
+    t.after(() => (llm.route = null));
+    for (let i = 1; i <= n; i++) {
+        llm.push(callsReply(toolCall(`s${i}`, 'read_file', { path: 'a.txt' }), ...(i === 2 ? [toolCall('n2', 'note', { text: 'в a.txt одни «строка»' })] : [])));
+    }
+    llm.push({ json: completion('Готово: файл прочитан.') });
+    const from = llm.requests.length;
+    const r = await ctx.agent.ask('изучи a.txt');
+    return { ...ctx, r, summaries, sent: bodies(from).filter((b) => !isSummary(b)) };
+}
+
+test('порог в длинном ходе: сначала пометки, потом ранние шаги — в сводку у вопроса; последние шаги целиком', async (t) => {
+    const { agent, r, notices, summaries, sent } = await longTurn(t, 9);
+    assert.equal(r.content, 'Готово: файл прочитан.');
+    assert.ok(notices.some((x) => /^убрано из контекста больших результатов и аргументов: \d+ \(−\d+ симв\.\); контекст ~\d+ → ~\d+ ток\.$/.test(x)), notices.join(' | '));
+    const fold = notices.find((x) => x.startsWith('свёрнуты шаги этого хода'));
+    assert.match(fold ?? '', /^свёрнуты шаги этого хода #2–#\d+ \(\d+ сообщ\.\) в сводку; контекст ~\d+ → ~\d+ ток\.$/, notices.join(' | '));
+    assert.ok(summaries.length >= 1, 'итог шагов писала модель');
+    assert.match(summaries[0].messages[0].content, /Новые сообщения:\n#2 Агент вызвал read_file/);
+
+    const last = sent.at(-1);
+    for (const body of sent) assertWellFormed(body.messages);
+    const question = last.messages[1];
+    assert.equal(question.role, 'user');
+    assert.ok(question.content.startsWith('изучи a.txt\n\n' + STEPS_MARKER + ': сообщения #2–#'), question.content.slice(0, 120));
+    assert.match(question.content, /последние шаги — ниже как есть/);
+    assert.match(question.content, /Итог:\nИТОГ \d+: читали a\.txt\./);
+    assert.match(question.content, /Заметки \(note\):\n- #\d+ в a\.txt одни «строка»/);
+    assert.equal(last.messages[2].role, 'assistant', 'после вопроса — шаги, а не вторая сводка');
+    // последние keepSteps (2) шага — с полными результатами
+    const results = last.messages.filter((m) => m.role === 'tool');
+    assert.ok(results.slice(-2).every((m) => m.content.startsWith('строка\n')), 'последние шаги не тронуты');
+    assert.ok(agent.contextUsed() < 0.7 * agent.contextLimit(), 'после сворачивания контекст ниже порога');
+    // всё свёрнутое — в архиве
+    assert.match(await agent._tools.run('read_chat_message', '{"id":3}', 8000), /^#3 результат read_file:\nстрока/);
+});
+
+test('следующий вопрос: сводка шагов прошлого хода — часть его вопроса; при сворачивании хода её заметки сохраняются', async (t) => {
+    const { agent, notices } = await longTurn(t, 9);
+    const sentBefore = agent.messages().find((m) => m.role === 'user' && String(m.content).startsWith('изучи a.txt'));
+    llm.push({ json: completion('коротко') });
+    await agent.ask('вопрос 1');
+    const baked = agent.history().find((m) => m.role === 'user' && String(m.content).startsWith('изучи a.txt'));
+    assert.equal(baked.content, sentBefore.content, 'текст вопроса тот же, что уже уходил модели — начало контекста не меняется');
+    assert.ok(Array.isArray(baked.foldedNotes) && baked.foldedNotes.length === 1);
+    assert.equal(agent.messages().filter((m) => String(m.content).includes(STEPS_MARKER)).length, 1, 'сводка шагов одна');
+    for (let i = 2; i <= 6; i++) {
+        llm.push({ json: completion(`ответ ${i} ` + 'текст '.repeat(600)) });
+        await agent.ask(`вопрос ${i}`);
+    }
+    assert.ok(notices.some((x) => x.startsWith('свёрнуто #1–')), notices.join(' | '));
+    const summary = agent.messages()[1];
+    assert.match(summary.content, /^\[Сводка начала диалога/);
+    assert.match(summary.content, /Заметки \(note\):[\s\S]*в a\.txt одни «строка»/, 'заметка из сводки шагов — в общей сводке');
+    assert.ok(!apiShape(agent).some((m) => m.foldedNotes), 'служебные поля модели не уходят');
+});
+
+const apiShape = (agent) => bodies(0).at(-1).messages;
+
+test('карта контекста: блоки по порядку с номерами и видами; итоги запросов', async (t) => {
+    const { agent } = await longTurn(t, 9);
+    const map = agent.contextMap();
+    assert.equal(map.blocks[0].kind, 'system');
+    assert.deepEqual(map.blocks.slice(1, 3).map((b) => b.kind), ['user', 'summary']);
+    assert.match(map.blocks[2].label, /^Сводка шагов #2–#\d+$/);
+    assert.equal(map.blocks.at(-1).kind, 'answer');
+    assert.ok(map.blocks.some((b) => b.kind === 'call' && /^#\d+ вызов read_file$/.test(b.label)));
+    assert.ok(map.blocks.some((b) => b.kind === 'result' && /^#\d+ read_file$/.test(b.label)));
+    assert.ok(map.blocks.every((b) => b.tokens > 0));
+    const sum = map.blocks.reduce((n, b) => n + b.tokens, 0);
+    assert.ok(Math.abs(sum - map.used) / map.used < 0.1, `сумма блоков ${sum} ≈ занято ${map.used}`);
+    assert.equal(map.fold_at, 0.7);
+    assert.ok(map.totals.requests >= 11, 'и запросы итога');
+    const seen = [];
+    agent.onContext((m) => seen.push(m.blocks.length));
+    llm.push({ json: completion('ок') });
+    await agent.ask('ещё вопрос');
+    assert.equal(seen.length, 2, 'перед запросом и после ответа');
+});
+
+test('ход откатан ошибкой — его свёрнутые шаги тоже; turnStarts пропускает служебные сообщения с картинками', async (t) => {
+    const ctx = setup(t, { folding: 0.7, to: 0.4, keepTurns: 1, keepSteps: 2, context: 12000, maxSteps: 0 });
+    llm.route = (body) => (isSummary(body) ? { json: completion('ИТОГ') } : null);
+    t.after(() => (llm.route = null));
+    for (let i = 1; i <= 9; i++) llm.push(callsReply(toolCall(`e${i}`, 'read_file', { path: 'a.txt' })));
+    llm.push({ status: 500, body: 'сбой' });
+    await assert.rejects(ctx.agent.ask('изучи a.txt'));
+    assert.deepEqual(ctx.agent.history(), []);
+    assert.equal(ctx.agent.messages().length, 1);
+    assert.equal(ctx.agent.contextMap().blocks.length, 1);
+    assert.deepEqual(ChatFolder.turnStarts([{ role: 'user' }, { role: 'assistant' }, { role: 'user', synthetic: true }, { role: 'user' }]), [0, 3]);
+    assert.deepEqual(ChatFolder.stepStarts([{ role: 'user' }, { role: 'assistant', tool_calls: [{}] }, { role: 'tool' },
+        { role: 'user', synthetic: true }, { role: 'assistant', tool_calls: [{}] }, { role: 'assistant' }, { role: 'user' },
+        { role: 'assistant', tool_calls: [{}] }], 0), [1, 4]);
 });

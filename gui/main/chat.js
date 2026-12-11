@@ -77,6 +77,10 @@ export class ChatService {
         this.live = new Map();
         /** @type {Map<number, Promise<Session>>} сеанс агента на чат — создаётся при первом вопросе */
         this.sessions = new Map();
+        /** @type {Map<number, import('../../lib/agent/base-agent.js').ContextMap>} последняя карта контекста чата (панель) */
+        this.contexts = new Map();
+        /** @type {Map<number, number>} чат → когда начался текущий ответ (Date.now) — таймер панели */
+        this.startedAt = new Map();
         /** @type {Map<number, {log: (kind: string, text: string) => void, tool: (event: ToolEvent) => void,
          *   image: import('../../lib/tools/image-tools.js').ImageSink}>}
          *  куда пишут шаги агента текущего ответа */
@@ -110,6 +114,34 @@ export class ChatService {
             return live === undefined ? m : { ...m, ...live, steps: [...live.steps] };
         });
         return { chat, messages, busy: this.active.has(chatId) };
+    }
+
+    /**
+     * Панель контекста: последняя карта контекста чата (что модель увидит в следующем запросе) и начало текущего
+     * ответа. Сеанса нет (вопросов после запуска окна не было) — map: null, сеанс ради панели не открывается.
+     * @param {number} chatId
+     * @returns {Promise<{map: ?import('../../lib/agent/base-agent.js').ContextMap, busySince: ?number}>}
+     */
+    async context(chatId) {
+        let map = this.contexts.get(chatId) ?? null;
+        const pending = this.sessions.get(chatId);
+        if (map === null && pending !== undefined) {
+            try {
+                map = (await pending).agent.contextMap();
+            } catch {
+                map = null; // сеанс не открылся — ошибку покажет ответ
+            }
+        }
+        return { map, busySince: this.startedAt.get(chatId) ?? null };
+    }
+
+    /**
+     * @param {number} chatId
+     * @param {import('../../lib/agent/base-agent.js').ContextMap} map
+     */
+    _context(chatId, map) {
+        this.contexts.set(chatId, map);
+        this.emit('chat:context', { chatId, map });
     }
 
     /**
@@ -214,6 +246,7 @@ export class ChatService {
                         baseDir: this._baseDir,
                         log: (kind, text) => this.sinks.get(chatId)?.log(kind, text),
                         onTool: (event) => this.sinks.get(chatId)?.tool(event),
+                        onContext: (map) => this._context(chatId, map),
                     }),
                 });
                 host.attach(await loadAgent(info, ctx));
@@ -470,6 +503,7 @@ export class ChatService {
     /** Закрыть сеанс агента чата (песочницы); следующий вопрос создаст новый @param {number} chatId */
     async _dropSession(chatId) {
         this.stale.delete(chatId);
+        this.contexts.delete(chatId);
         const session = this.sessions.get(chatId);
         this.sessions.delete(chatId);
         if (session !== undefined) {
@@ -550,6 +584,7 @@ export class ChatService {
         let host = null;
         const started = performance.now();
         this.live.set(messageId, state);
+        this.startedAt.set(chatId, Date.now());
 
         let lastFlush = Date.now();
         const flush = () => {
@@ -665,6 +700,7 @@ export class ChatService {
 
         flush();
         this.live.delete(messageId);
+        this.startedAt.delete(chatId);
         // чат свободен до события: окно по chat:done сразу даёт отправить следующий вопрос
         this.active.delete(chatId);
         // свойства сменились во время ответа — следующий вопрос пойдёт в новый сеанс (песочницы закрываются в фоне)
@@ -840,6 +876,7 @@ export class ChatService {
                     baseDir: this._baseDir,
                     log: (kind, text) => this.sinks.get(chatId)?.log(kind, text),
                     onTool: (event) => this.sinks.get(chatId)?.tool(event),
+                    onContext: (map) => this._context(chatId, map),
                 });
                 session.agent.restoreHistory(restorable(this._withImages(chatId), exclude));
                 return session;

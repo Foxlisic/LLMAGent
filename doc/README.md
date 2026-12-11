@@ -40,6 +40,7 @@
 | 44 | [step44-gui-automation.md](step44-gui-automation.md) | «Автоматизация» в окне: запуски агентов (окно создания, кнопки агента), mindmap в окне; Markdown в сообщениях пользователя |
 | 45 | [step45-gui-chat-root.md](step45-gui-chat-root.md) | Рабочая папка чата справа в шапке (серым), щелчок — выбор другой папки |
 | 46 | [step46-lens-out.md](step46-lens-out.md) | `tools/lens` вынесен из LocAI в отдельный проект lens |
+| 47 | [step47-context-fold-panel.md](step47-context-fold-panel.md) | Сжатие по порогу (0.7 → 0.4): до порога результаты целиком; шаги текущего хода сворачиваются в сводку у вопроса; панель контекста в окне |
 
 ## Шаблон
 

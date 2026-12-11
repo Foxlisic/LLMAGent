@@ -509,6 +509,172 @@ body.maximized .icon-restore  { display: block; }
   padding: 4px;
 }
 
+/* ---------- Панель контекста (context.js) ---------- */
+/* Лента сверху вниз: высота блока ∝ его токенам, вся высота — лимит контекста. Свёрнута — узкая полоса */
+
+:root {
+  --ctx-width: 240px;
+  --ctx-collapsed-width: 44px;
+  --ctx-system: #9e9e9e;
+  --ctx-summary: #b6bec8;
+  --ctx-user: #43a047;
+  --ctx-call: #c9b8f2;
+  --ctx-result: #5e43a8;
+  --ctx-answer: #f2c94c;
+  --ctx-reasoning: #c4c4c4;
+}
+
+.ctx-panel {
+  width: var(--ctx-width);
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  padding: 8px 10px 10px;
+  background: var(--sidebar-bg);
+  border-right: 1px solid var(--border);
+  user-select: none;
+  font-size: 12px;
+}
+
+/* настройки и профили открыты вместо чата — панель тоже прячется */
+.content:has(> .chat[hidden]) > .ctx-panel { display: none; }
+
+.ctx-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+}
+
+.ctx-title { font-weight: 600; }
+.ctx-pct { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+.ctx-bar {
+  position: relative;
+  flex: 1;
+  min-height: 120px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #fff;
+}
+
+.ctx-bar.over { border-color: #d93025; }
+
+.ctx-block {
+  flex: 0 0 auto;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.7);
+}
+
+.ctx-label {
+  padding: 0 6px;
+  font-size: 11px;
+  line-height: 13px;
+  color: #1d1d1d;
+}
+
+.ctx-system    { background: var(--ctx-system); }
+.ctx-summary   { background: repeating-linear-gradient(135deg, var(--ctx-summary) 0 5px, #cfd5dc 5px 10px); }
+.ctx-user      { background: var(--ctx-user); }
+.ctx-call      { background: var(--ctx-call); }
+.ctx-result    { background: var(--ctx-result); }
+.ctx-answer    { background: var(--ctx-answer); }
+.ctx-reasoning { background: repeating-linear-gradient(135deg, var(--ctx-reasoning) 0 5px, #e2e2e2 5px 10px); }
+.ctx-live      { background: repeating-linear-gradient(135deg, var(--ctx-answer) 0 5px, #f8e3a0 5px 10px); }
+.ctx-result.ctx-compacted { opacity: 0.55; }
+
+.ctx-user .ctx-label,
+.ctx-result .ctx-label { color: #fff; }
+
+.ctx-threshold {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 1px dashed #d93025;
+  pointer-events: auto;
+}
+
+.ctx-threshold-label {
+  position: absolute;
+  right: 4px;
+  top: 1px;
+  padding: 0 3px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.85);
+  color: #d93025;
+  font-size: 10px;
+  line-height: 12px;
+}
+
+.ctx-empty {
+  margin: auto;
+  padding: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.ctx-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ctx-line { line-height: 16px; }
+.ctx-strong { font-weight: 600; }
+.ctx-muted { color: var(--muted); }
+
+.ctx-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 4px 0;
+}
+
+.ctx-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ctx-swatch {
+  width: 10px;
+  height: 10px;
+  flex-shrink: 0;
+  border-radius: 2px;
+}
+
+.ctx-legend-num { margin-left: auto; }
+
+/* Свёрнута: только кнопка, процент и полоса без подписей */
+.ctx-panel.collapsed {
+  width: var(--ctx-collapsed-width);
+  padding: 8px 6px;
+  align-items: center;
+}
+
+.ctx-panel.collapsed .ctx-head {
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ctx-panel.collapsed .ctx-title,
+.ctx-panel.collapsed .ctx-stats,
+.ctx-panel.collapsed .ctx-empty { display: none; }
+
+.ctx-panel.collapsed .ctx-pct { margin-left: 0; font-size: 11px; }
+.ctx-panel.collapsed .ctx-bar { width: 22px; }
+
 /* ---------- Основная область ---------- */
 
 .chat {

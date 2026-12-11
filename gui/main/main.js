@@ -112,6 +112,8 @@ ipcMain.handle('chat:history', (_event, chatId) => chat?.history(Number(chatId))
 ipcMain.handle('chat:send', (_event, chatId, text, images) => chat?.send(Number(chatId), text, imageList(images)));
 // PNG картинки сообщения (уже пересобранный) — окно показывает его через blob:
 ipcMain.handle('chat:image', (_event, id) => chat?.image(Number(id)));
+// панель контекста: { map, busySince } — карта контекста чата (null — сеанса ещё нет)
+ipcMain.handle('chat:context', (_event, chatId) => chat?.context(Number(chatId)));
 
 /**
  * Картинки из окна: только {name, data: Uint8Array}, остальное отбрасывается

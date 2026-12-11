@@ -35,13 +35,13 @@ Until 2026-12-04 the agent was PHP (history: `doc/step19…step28`).
 | `lib/tools/image-tools.js` | `read_image(id)` — re-show a chat image; `show_image(path)` — PNG/JPEG from sandbox or project into the answer (`![…](image:N)`); window only |
 | `lib/agent/vision.js`, `gui/main/images.js` | image recognition request + marks `[Картинка #N …]` / checking and re-encoding user images (nativeImage → PNG) |
 | `lib/tools/brief.js` | window line for a tool call: `describeCall` (`label`, `brief` template), `resultSummary` |
-| `gui/preload/preload.cjs`, `gui/renderer/` | IPC bridge (CJS) / window UI from StrataChat (keep its look); `sidebar.js` — projects, folders, chats, menu, drag and drop; `settings.js` — properties page |
+| `gui/preload/preload.cjs`, `gui/renderer/` | IPC bridge (CJS) / window UI from StrataChat (keep its look); `sidebar.js` — projects, folders, chats, menu, drag and drop; `settings.js` — properties page; `context.js` — context panel (`chat:context` maps) |
 | `lib/llm/client.js` | HTTP to `/v1/chat/completions`: `chat()`/`stream()` (SSE), tool_calls stitching, SOCKS5, `{signal}` |
 | `lib/llm/model-registry.js` | `storage/llm.json` + selected model (`config.json` `"model"`) + env → client config |
 | `lib/agent/base-agent.js` | system prompt, history (`_push`/`_rollback`), tool loop `ask()`, context accounting, folding |
 | `lib/agent/chat-agent.js` | sample agent: base prompt |
 | `lib/agent/project-memory.js` | this file → system-prompt block (header/footer, truncation) |
-| `lib/agent/{compactor,folder,archive}.js` | context saving: stub seen tool results; fold old turns into a summary; archive `#N` |
+| `lib/agent/{compactor,folder,archive}.js` | context saving: stub seen tool results; fold old turns / early steps of the turn into a summary; archive `#N` |
 | `lib/tools/registry.js` / `runner.js` | `storage/tool.json` (validate, `HANDLERS`) / run a call: params, paths, no shell, limits |
 | `lib/tools/{doc,memory,pandoc,sandbox}-tools.js` | handlers: `doc_outline/section`, `memory_update`, `pandoc_convert`, `sandbox_*` |
 | `lib/sandbox/manager.js` / `exporter.js` | Docker sandboxes (compose, labels, exec) / sandbox → project (add/replace only) |
@@ -59,7 +59,7 @@ gui/main/main.js → ChatService (one session per chat, history restored from SQ
   ModelRegistry → Client; createSession(): ProjectMemory.load(root)
   ChatAgent: setContext → setContextNotice → setCompaction → setFolding → useMemory → useTools(ToolRunner)
   ToolRunner(tool.json) + handlers: DocTools, MemoryTools, PandocTools (if image built), SandboxTools (unless --no-sandbox)
-  ask(): loop { compact(history); used > chat_fold_at → fold();
+  ask(): loop { used > chat_fold_at → _shrink(): compact (not last keep_steps) → fold old turns → fold early steps;
                 messages() = system(prompt + memory + tool hints) + [summary] + history
                 → stream()/chat() → tool_calls ? ToolRunner.run() → history : answer }
   exit (any: /exit, error, Ctrl+C, SIGTERM; GUI will-quit): Session.shutdown() → SandboxTools.shutdown()
@@ -69,8 +69,9 @@ Errors: `ToolFailure` → text for the model; `LlmError`/`SandboxError` → STDE
 
 ## 4. Key limits (rest → INTERNALS.md)
 
-- Context: `context_tokens` × `context_fill` (llm.json wins); tool results > `compact_tool_chars` (2000) are
-  stubbed after the model has seen them; old turns fold at 0.6 → 0.3 of the limit, last 2 turns kept.
+- Context: `context_tokens` × `context_fill` (llm.json wins); below `chat_fold_at` (0.7 of the limit) nothing is
+  removed; above it → down to 0.4: seen results > `compact_tool_chars` (2000) stubbed, then old turns, then early
+  steps of the current turn folded (question + last `chat_keep_steps` 4 steps kept).
 - `max_tool_steps` 0 = no step limit (only the context limit stops tools) · `context_notice`: the last tool
   result before each request gets `[контекст: занято N% …]` of the limit · tool output 8000 chars by default ·
   `read_file` ≤ 32 KiB. Reasoning level per model: `reasoning_effort` in `llm.json`, `--reasoning`, `/think`.
@@ -91,8 +92,9 @@ Errors: `ToolFailure` → text for the model; `LlmError`/`SandboxError` → STDE
 5. Tool errors are text for the model + hint "Other tools: …". After the steps/context limit tools are not
    offered; a `<tool_call>` anyway → `finishReason: tool_limit`.
 6. History: every append via `BaseAgent._push()`; a failed question is rolled back completely; compaction never
-   touches the system prompt, the last assistant message or `note` args; folding takes whole turns only, so
-   tool_call/result pairs are never split; the summary is a separate message after the system prompt.
+   touches the system prompt, the last assistant message or `note` args; folding takes whole turns or whole steps
+   (assistant tool_calls + results), so tool_call/result pairs are never split; the turn summary is a separate
+   message after the system prompt, the steps summary is appended to the turn's question (roles alternate).
 7. Session sandboxes are stopped on any exit; runtime state (`storage/sandboxes/`, `storage/test-results/`) is
    in `.gitignore`.
 

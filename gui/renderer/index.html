@@ -175,6 +175,20 @@
       </div>
     </aside>
 
+    <!-- ===== Панель контекста: что модель увидит в следующем запросе (строит context.js) ===== -->
+    <aside class="ctx-panel collapsed" id="ctx-panel" aria-label="Контекст модели">
+      <div class="ctx-head">
+        <button class="icon-btn icon-btn-sm ctx-toggle" id="ctx-toggle" title="Развернуть панель контекста"
+                aria-label="Панель контекста" aria-expanded="false">
+          <svg class="icon icon-sm"><use href="#i-layers"/></svg>
+        </button>
+        <span class="ctx-title">Контекст</span>
+        <span class="ctx-pct" id="ctx-pct"></span>
+      </div>
+      <div class="ctx-bar" id="ctx-bar"></div>
+      <div class="ctx-stats" id="ctx-stats"></div>
+    </aside>
+
     <!-- ===== Основная область ===== -->
     <section class="chat">
       <div class="chat-header">
@@ -312,6 +326,7 @@
   <script src="profiles.js"></script>
   <script src="ui.js"></script>
   <script src="images.js"></script>
+  <script src="context.js"></script>
   <script src="renderer.js"></script>
 
 

@@ -391,6 +391,7 @@ async function openChat(chatId) {
   streamingId = live?.id ?? null;
   if (live) rawText.set(live.id, live.content);
   setBusy(streamingId !== null);
+  ctxPanel.open(chatId, data.messages.findLast((m) => m.stats)?.stats ?? null, streamingId !== null);
   updateHeader();
   markActive();
   scrollToBottom();
@@ -589,6 +590,7 @@ async function send(preset = null) {
     streamingId = assistantMessage.id;
     rawText.set(streamingId, '');
     setBusy(true);
+    ctxPanel.started();
     scrollToBottom();
   } catch (err) {
     console.error(err);
@@ -650,6 +652,7 @@ autosizeOn(input, 3); // до 3 исходных высот, дальше — п
 
 chatApi.onDelta(({ chatId, messageId, content, reasoning }) => {
   if (chatId !== currentChatId) return;
+  ctxPanel.delta(content, reasoning);
   const node = findMessage(messageId);
   if (!node) {
     orphans.add(messageId);
@@ -681,8 +684,14 @@ chatApi.onStep(({ chatId, messageId, step }) => {
   afterGrow();
 });
 
+// Панель контекста: новая карта (перед каждым запросом к модели и после ответа)
+chatApi.onContext(({ chatId, map }) => {
+  if (chatId === currentChatId) ctxPanel.context(map);
+});
+
 chatApi.onDone(({ chatId, messageId, status, error, stats, actions }) => {
   if (chatId !== currentChatId) return;
+  ctxPanel.done(stats);
   const node = findMessage(messageId);
   if (!node) orphans.add(messageId);
   if (node) {

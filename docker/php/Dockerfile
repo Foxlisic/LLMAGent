@@ -1,4 +1,5 @@
 # Песочница: PHP CLI + composer + sqlite + Node.js/npm + ripgrep + pandoc (конвертация .md в PDF/HTML; этот же образ
+# плюс poppler-utils (pdftocairo/pdftoppm) — растеризация готового PDF в JPG/PNG вне pandoc, см. ISSUE.md «PDF → JPG».
 # запускает pandoc_convert одноразовым контейнером — PandocTools, pandoc_mode = docker).
 # Плюс тулчейн AsmOS: nasm + qemu-system-i386 + FAT16-утилиты (сборка, запуск и проверка самой ОС).
 # Собирается один раз: node cli/locai.js sandbox build [--php=8.3] (make sandbox-build)
@@ -29,10 +30,13 @@ FROM php:${PHP_VERSION}-cli
 # (без шрифтов PDF выходит пустым). Это осознанное утяжеление образа. Если PDF-движок
 # не нужен, убери weasyprint и fonts-* и укажи в storage/config.json "pandoc_pdf_engine": ""
 # (тогда pandoc сам выберет движок; для PDF ему понадобится texlive-xetex/texlive-latex).
+# poppler-utils (pdftocairo, pdftoppm, pdfinfo) — растеризация PDF в JPG/PNG: pandoc в одну сторону
+# не работает (он не читает PDF), поэтому PDF -> картинка — отдельный шаг, не pandoc_convert.
+# pdftocairo берёт шрифты из fontconfig, то есть fonts-* выше нужны и ему.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       git unzip sqlite3 libstdc++6 ripgrep \
-      pandoc weasyprint fonts-urw-base35 fonts-liberation \
+      pandoc weasyprint poppler-utils fonts-urw-base35 fonts-liberation \
       libicu-dev libzip-dev \
       libpng-dev libjpeg-dev libfreetype-dev libwebp-dev zlib1g-dev libxml2-dev pkg-config \
  && docker-php-ext-install -j"$(nproc)" intl zip bcmath \
@@ -55,6 +59,9 @@ RUN apt-get update \
 # Проверка, что инструменты конвертации на месте и работают (падает на сборке, а не в диалоге).
 # --list-output-formats есть в pandoc 2.x и 3.x (--list-formats такого ключа нет);
 # --embed-resources (самодостаточный html) — с pandoc 2.19, проверяем пробной конвертацией.
+# PDF -> JPG: растеризатор (pdftocairo из poppler-utils) должен быть в образе и работать на PDF,
+# который только что сделал weasyprint: страница в JPG, файл действительно JPEG (первые 3 байта).
+# Без этого шага образ соберётся без pdftocairo молча.
 RUN pandoc --version >/dev/null \
  && pandoc --list-output-formats | grep -qx html5 \
  && weasyprint --version >/dev/null \
@@ -63,7 +70,10 @@ RUN pandoc --version >/dev/null \
  && printf '# ok\n' | pandoc --from=markdown --to=pdf --pdf-engine=weasyprint \
       --metadata title=ok -o /tmp/ok.pdf \
  && head -c 4 /tmp/ok.pdf | grep -q '%PDF' \
- && rm -f /tmp/ok.html /tmp/ok.pdf
+ && rm -f /tmp/ok.html \
+ && pdftocairo -jpeg -r 100 /tmp/ok.pdf /tmp/ok-page \
+ && od -An -tx1 -N3 "$(ls /tmp/ok-page*.jpg | head -n 1)" | tr -d ' \n' | grep -qx ffd8ff \
+ && rm -f /tmp/ok.pdf /tmp/ok-page*.jpg
 
 # AsmOS (самописная 32-битная ОС: boot/ + kernel/ на NASM, том FAT16, запуск в QEMU) —
 # отдельный слой, чтобы сборка тулчейна ОС не сбрасывала кэш PHP-слоя. Окно не нужно:

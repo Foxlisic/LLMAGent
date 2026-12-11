@@ -2,6 +2,31 @@
 
 # Правило
 
+### Dockerfile: `poppler-utils` для растеризации PDF → JPG/PNG (пока только образ)
+
+- `docker/php/Dockerfile`: `poppler-utils` в первом apt-блоке (`pdftocairo`, `pdftoppm`, `pdfinfo`); в smoke-проверке
+  pandoc-слоя шаг PDF → JPG: `pdftocairo -jpeg -r 100 /tmp/ok.pdf /tmp/ok-page` + проверка JPEG-магических байт
+  (`od -An -tx1 -N3 "$(ls /tmp/ok-page*.jpg | head -n 1)" | tr -d ' \n' | grep -qx ffd8ff`) — сборка падает, если
+  растеризатора нет. Имя страницы не фиксируем (`-singlefile` для `-jpeg` не гарантирован; при ≥10 страницах
+  `ok-page-01.jpg`). Комментарии вынесены над блоком `RUN` (комментарий внутри продолжения `\` ломает сборку).
+  Ghostscript и ImageMagick не ставим (в Debian `policy.xml` блокирует чтение PDF).
+- Пересобрано пользователем, проверено в песочнице: `poppler-utils 25.03.0-5+deb13u4`, `pdftocairo -v` → 25.03.0;
+  `pdftocairo / pdftoppm / pdfinfo / pdftotext / pdftops / pdfimages / pdfseparate` в PATH. Цепочка end-to-end:
+  `pandoc --pdf-engine=weasyprint --css=storage/pandoc.css` → `%PDF` 13087 → `-jpeg` → `ok-page-1.jpg` 18278,
+  магические байты `ffd8ff`; `-png` тоже валиден. Именование: 1 страница → `…-1.jpg`, 12 страниц →
+  `…-01.jpg …-12.jpg` (поэтому в тесте глоб). Диапазон страниц: `-f 3 -l 4` → `sel-03.jpg sel-04.jpg`.
+  Кириллица рендерится: `pdffonts` → Nimbus-Roman CID Type 0C (OT), embedded+subset (шрифты `fonts-urw-base35`
+  через fontconfig); растр проверен PHP GD (`imagecolorat`; `imagegetpixel()` в PHP нет) — чернильные пиксели есть.
+  `fonts-dejavu-core`/`fonts-noto` не понадобились.
+- Ограничение для внедрения: `show_image` принимает путь только внутри рабочей папки песочницы `/tmp/workspace`
+  (ошибка «нужен путь внутри /tmp/workspace») → растеризовать нужно туда, а не в `/tmp`.
+- Побочно: weasyprint при каждой конвертации предупреждает и ИГНОРИРУЕТ в `storage/pandoc.css` правила
+  `text-rendering: optimizeLegibility` (стр. 15), `@media (max-width: 600px)` (18), `overflow-x: auto` (112, 150),
+  `gap: min(4vw, 1.5em)` (149).
+- Не сделано: путь PDF → картинка для агента (`sandbox_exec` + `show_image` + `sandbox_export` или отдельный
+  инструмент) — см. ISSUE.md § Open. `pandoc_convert` не расширяем: `FORMATS = {pdf, html}`,
+  `INPUT_EXT = md/markdown` (`lib/tools/pandoc-tools.js:48-51`).
+
 ## 2026-12-11 — GIF-экспорт на чистом C: перенесён в `tools/gif/` (код предназначен для другого проекта)
 
 Написан и проверен в песочнице (не в проекте) автономный `gifenc.h` (~336 строк, только libc):

@@ -76,6 +76,8 @@ Errors: `ToolFailure` → text for the model; `LlmError`/`SandboxError` → STDE
   `read_file` ≤ 32 KiB. Reasoning level per model: `reasoning_effort` in `llm.json`, `--reasoning`, `/think`.
 - `MEMORY.md` ≤ `memory_max_bytes` 32768 — keep it far below; details go to `INTERNALS.md`/`ISSUE.md`.
 - Sandbox (PHP + composer + sqlite + Node 22/npm + rg): 2 containers, 1g, network `none` by default (`bridge` allowed), export ≤ 300 files / 10 MiB.
+- Sandbox image also has pandoc + weasyprint and poppler-utils (`pdftocairo`/`pdftoppm`/`pdfinfo`): PDF → JPG/PNG
+  goes through `sandbox_exec` + `show_image`, not `pandoc_convert` (its FORMATS/INPUT_EXT stay pdf|html ← md).
 
 ## 5. Invariants (do not break when editing)
 

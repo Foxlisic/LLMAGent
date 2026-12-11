@@ -48,6 +48,33 @@ Node в песочнице, удаление PHP. Пока жили обе ве�
   `docker run` на вызов инструмента.
 
 - **B17. Типы и линтер ослаблены**: `jsconfig.json` — `checkJs: true`, но `strict: false` (ошибки типов не блокируют), eslint нет, CI-конфига в репозитории нет (только `make check` локально). Если захочется надёжности при правках `base-agent.js`/`manager.js` — поднимать `strict` по частям (начать с `noImplicitAny`) + простой eslint-конфиг.
+### PDF → JPG (растеризация PDF в картинки) — образа не хватает (2026-12-11)
+
+- **Образ дополнен и проверен (2026-12-11):** `poppler-utils` 25.03.0-5+deb13u4 в первом apt-блоке
+  `docker/php/Dockerfile` + smoke-шаг PDF → JPG в pandoc-слое. После пересборки (`make sandbox-build`)
+  проверено в песочнице: `pdftocairo`/`pdftoppm`/`pdfinfo`/`pdftotext`/`pdftops`/`pdfimages`/`pdfseparate` в
+  `/usr/bin`, `pdftocairo -v` → 25.03.0. Цепочка работает end-to-end: `pandoc --pdf-engine=weasyprint
+  --css=storage/pandoc.css` → `%PDF` → `pdftocairo -jpeg -r 100` → JPEG (магические байты `ffd8ff`), `-png` тоже.
+  `ghostscript`/`imagemagick`/`netpbm` в образе нет (так и задумано).
+- Именование страниц (важно для парсинга имён): 1 страница → `out-1.jpg`; 12 страниц → `out-01.jpg … out-12.jpg`
+  (ширина нулей зависит от числа страниц; у `pdftoppm` так же). Диапазон: `-f 3 -l 4` → `sel-03.jpg sel-04.jpg`.
+  Поэтому в smoke-тесте glob `ok-page*.jpg`, а не фиксированное имя.
+- Кириллица рендерится без доп. шрифтов: `pdffonts` → Nimbus-Roman (CID Type 0C OT, embedded+subset) из
+  `fonts-urw-base35` через fontconfig; растр проверен PHP GD (`imagecolorat`; `imagegetpixel()` в PHP нет) —
+  глифы на месте. `fonts-dejavu-core`/`fonts-noto` не потребовались (по этому тесту).
+- **Ограничение для внедрения:** `show_image` принимает путь только внутри рабочей папки песочницы
+  `/tmp/workspace` (`/tmp/…` → «Нужен путь внутри /tmp/workspace»). Значит PDF → JPG надо растеризовать
+  сразу в рабочую папку (или копировать туда) перед `show_image` / `sandbox_export`.
+- `pandoc_convert` этого не делает и не должен: `FORMATS` = pdf|html, `INPUT_EXT` = md/markdown
+  (`lib/tools/pandoc-tools.js:48-51`). Расширять не планируем.
+- `imagemagick` не ставим: в Debian `policy.xml` блокирует чтение PDF (`rights="none" pattern="PDF"`).
+- **Осталось решить:** нужен ли отдельный инструмент агента (свой whitelist входа/выхода и лимиты, счёт
+  страниц, работа в `/tmp/workspace`) или хватает `sandbox_exec` + `show_image` + `sandbox_export`
+  (лимит экспорта 300 файлов / 10 MiB — многостраничный PDF в JPG в него упирается).
+- Побочно (не про PDF→JPG): при рендере `storage/pandoc.css` weasyprint печатает WARNING и **игнорирует**
+  правила — `text-rendering: optimizeLegibility` (стр. 15), `@media (max-width: 600px)` → «Expected a media
+  type» (стр. 18), `overflow-x: auto` (112, 150), `gap: min(4vw, 1.5em)` (149). Стоит поправить css.
+  Также в этой версии pandoc нет флага `--include-in-content-dir`.
 
 ## Closed
 
